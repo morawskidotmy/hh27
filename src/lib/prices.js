@@ -150,3 +150,38 @@ export function slotOfTime(hhmm, slotMinutes = SLOT_MINUTES) {
   const [h, m] = hhmm.split(':').map(Number);
   return Math.round((h * 60 + m) / slotMinutes);
 }
+
+/**
+ * A series settled per hour instead of per quarter-hour: each run of four slots
+ * becomes its mean, repeated over the four.
+ *
+ * TAURON bills a dynamic contract hourly, as a weighted average over the
+ * settlement period, while the bundled index is a quarter-hour series. This is
+ * what the same prices look like under the contract's own resolution, so the
+ * difference between the two bills is the resolution the contract adds and
+ * nothing else. The generated profiles are hourly to begin with — four equal
+ * quarter-hours — so for them the difference is exactly zero, and the report
+ * says that rather than claiming a precision the model does not have. A real
+ * meter export would not be so kind.
+ *
+ * Four slots is also exactly one local hour on the two days the clock changes:
+ * 92 and 100 are both divisible by 4, and the offset is a whole number of hours.
+ *
+ * @param {number[]} values one per slot
+ * @returns {number[]}
+ */
+export function hourlyAveraged(values) {
+  const perHour = 60 / SLOT_MINUTES;
+  if (values.length % perHour !== 0) {
+    throw new Error(`${values.length} slots do not make whole hours`);
+  }
+
+  const out = new Array(values.length);
+  for (let i = 0; i < values.length; i += perHour) {
+    let sum = 0;
+    for (let j = 0; j < perHour; j++) sum += values[i + j];
+    const mean = sum / perHour;
+    for (let j = 0; j < perHour; j++) out[i + j] = mean;
+  }
+  return out;
+}

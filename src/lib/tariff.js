@@ -26,6 +26,12 @@
  * Prices in `tariffs.json` are netto, as the tariffs print them. VAT is applied
  * to the whole bill at the end, and the excise duty (akcyza) is charged per kWh
  * on top of the seller's price, which is how the invoice is built.
+ *
+ * A seller may also price the energy off a published index instead of a price
+ * list — the dynamic contract every seller with 200 000 customers has had to
+ * offer since August 2024. That is not a tariff group: `dynamicOptionFor` pairs
+ * the seller's cennik with the network group the household already has, and
+ * `billFor` takes the index series as `settings.index`.
  */
 
 import { calendarAt, calendarFor } from './calendar.js';
@@ -49,15 +55,30 @@ const MINUTE = 60_000;
  */
 
 /**
+ * A seller's energy price that follows a published index rather than a price
+ * list: the household pays the index of the slot plus a fixed markup, and the
+ * cennik may floor the weighted average of a settlement period. A dynamic
+ * contract is an *energy* contract, so it keeps the operator's network group —
+ * which is why `dynamicOptionFor` pairs it with one.
+ *
+ * @typedef {object} IndexEnergy
+ * @property {string} label                what the price follows, e.g. "RDN Fixing I (TGE)"
+ * @property {number} markupPlnPerKwh      the seller's addition, netto, per kWh
+ * @property {number|null} floorPlnPerKwh  netto, on a settlement average, or null
+ */
+
+/**
  * A seller's tariff group on an operator, ready to price a profile.
  *
  * @typedef {object} TariffOption
  * @property {string} id                      stable key, e.g. "tauron-g12w"
- * @property {string} group                   "G11" | "G12" | "G12w"
+ * @property {string} group                   "G11" | "G12" | "G12w" | "dynamic"
  * @property {string|null} groupName          the seller's commercial name, if any
+ * @property {string} [networkGroup]          the operator group a dynamic option is billed on
  * @property {string} sellerName
  * @property {string} operatorName
  * @property {Record<string, number>} energyPlnPerKwh
+ * @property {IndexEnergy} [indexEnergy]      present instead of an energy price list
  * @property {Record<string, number>} distributionPlnPerKwh
  * @property {{singlePhase: number, threePhase: number}} standingPlnPerMonth
  * @property {number} subscriptionPlnPerMonth
@@ -98,6 +119,9 @@ const MINUTE = 60_000;
  * @property {number} subscription   PLN net, abonament
  * @property {number} net            PLN, sum of the parts
  * @property {number} gross          PLN, net with VAT
+ * @property {number} indexCost      PLN net, the pass-through part of an indexed price, 0 otherwise
+ * @property {number} floorExtra     PLN net the cennik's minimum price added, 0 when it did not bind
+ * @property {number} kwhAtNegativePrice kWh taken in slots whose index was below zero
  */
 
 /**
@@ -272,11 +296,16 @@ function priceOf(prices, zone, option) {
  * bill is then a sum over slots and costs a couple of milliseconds instead of
  * the calendar work per slot.
  *
+ * `settings.index` is the price series the option's `indexEnergy` follows, one
+ * PLN/MWh value per slot, and is required exactly when the option has one. The
+ * zone prices still apply on the network side: a dynamic contract changes how
+ * the energy is priced and leaves the distribution group alone.
+ *
  * @param {number[]} kwhPerSlot energy in each slot, kWh
  * @param {Timeline} timeline
  * @param {TariffOption} option
  * @param {TariffTerms} terms
- * @param {{phases?: 'singlePhase'|'threePhase', zones?: string[]}} [settings]
+ * @param {{phases?: 'singlePhase'|'threePhase', zones?: string[], index?: number[]}} [settings]
  * @returns {Bill}
  */
 export function billFor(kwhPerSlot, timeline, option, terms, settings = {}) {
@@ -291,10 +320,28 @@ export function billFor(kwhPerSlot, timeline, option, terms, settings = {}) {
     throw new Error(`${option.id}: ${zones.length} zones for ${kwhPerSlot.length} slots`);
   }
 
+  const indexed = option.indexEnergy;
+  const index = settings.index ?? null;
+  if (indexed !== undefined && index === null) {
+    throw new Error(`${option.id}: the dynamic price needs its index series`);
+  }
+  if (index !== null && index.length !== kwhPerSlot.length) {
+    throw new Error(`${option.id}: ${index.length} index values for ${kwhPerSlot.length} slots`);
+  }
+
+  // The cennik's minimum price is a statement about a settlement period, so the
+  // bill needs to know which month each slot falls in. Only a dynamic option
+  // with a floor pays for the calendar, and `calendarFor` caches it anyway.
+  const monthOfSlot = indexed?.floorPlnPerKwh != null ? calendarFor(timeline, kwhPerSlot.length).month : null;
+  const monthKwh = monthOfSlot === null ? null : new Float64Array(12);
+  const monthCost = monthOfSlot === null ? null : new Float64Array(12);
+
   /** @type {Record<string, number>} */
   const kwhByZone = {};
   let kwh = 0;
   let energy = 0;
+  let indexCost = 0;
+  let kwhAtNegativePrice = 0;
   let distribution = 0;
 
   for (let i = 0; i < kwhPerSlot.length; i++) {
@@ -306,9 +353,34 @@ export function billFor(kwhPerSlot, timeline, option, terms, settings = {}) {
 
     const zone = zones[i];
     kwhByZone[zone] = (kwhByZone[zone] ?? 0) + value;
-    energy += value * priceOf(option.energyPlnPerKwh, zone, option);
     distribution += value * priceOf(option.distributionPlnPerKwh, zone, option);
     kwh += value;
+
+    if (indexed === undefined) {
+      energy += value * priceOf(option.energyPlnPerKwh, zone, option);
+    } else {
+      const passThrough = value * (index[i] / 1000);
+      const price = index[i] / 1000 + indexed.markupPlnPerKwh;
+      energy += value * price;
+      indexCost += passThrough;
+      if (index[i] < 0) kwhAtNegativePrice += value;
+      if (monthOfSlot !== null) {
+        const month = monthOfSlot[i] - 1;
+        monthKwh[month] += value;
+        monthCost[month] += value * price;
+      }
+    }
+  }
+
+  let floorExtra = 0;
+  if (monthOfSlot !== null && monthKwh !== null && monthCost !== null) {
+    const floor = indexed.floorPlnPerKwh;
+    for (let month = 0; month < 12; month++) {
+      if (monthKwh[month] === 0) continue;
+      const average = monthCost[month] / monthKwh[month];
+      if (average < floor) floorExtra += (floor - average) * monthKwh[month];
+    }
+    energy += floorExtra;
   }
 
   const levyRate = Object.values(terms.leviesPlnPerKwh).reduce((sum, rate) => sum + rate, 0);
@@ -338,6 +410,9 @@ export function billFor(kwhPerSlot, timeline, option, terms, settings = {}) {
     subscription,
     net,
     gross: net * (1 + terms.vat),
+    indexCost,
+    floorExtra,
+    kwhAtNegativePrice,
   };
 }
 
@@ -390,4 +465,54 @@ export function resolveTariffs(data) {
   }
 
   return { options, terms };
+}
+
+/**
+ * The seller's dynamic contract, billed on one of the operator's network groups.
+ *
+ * A dynamic price is an energy contract, not a distribution group: the household
+ * keeps the group its meter is on and changes only how the energy is priced, so
+ * the option pairs the seller's cennik with that group. `billFor` needs the
+ * index series of the same timeline to price it.
+ *
+ * Returns null when no seller on this operator publishes a dynamic cennik we
+ * have transcribed. That is the honest answer, not an omission: a dynamic bill
+ * without a verified markup would be a number with an error nobody can size.
+ *
+ * @param {any} data parsed `src/data/tariffs.json`
+ * @param {{operatorId: string, group: string}} pairing
+ * @returns {TariffOption|null}
+ */
+export function dynamicOptionFor(data, { operatorId, group }) {
+  const entry = Object.entries(data.sellers).find(
+    ([, seller]) => seller.operator === operatorId && seller.dynamic !== undefined,
+  );
+  if (entry === undefined) return null;
+
+  const [sellerId, seller] = entry;
+  const operator = data.operators[operatorId];
+  const network = operator.groups[group];
+  if (network === undefined) {
+    throw new Error(`${operator.name} nie ma grupy ${group}`);
+  }
+
+  return {
+    id: `${sellerId}-dynamic-${group.toLowerCase()}`,
+    group: 'dynamic',
+    groupName: seller.dynamic.name,
+    networkGroup: group,
+    sellerName: seller.name,
+    operatorName: operator.name,
+    energyPlnPerKwh: {},
+    indexEnergy: {
+      label: seller.dynamic.index,
+      markupPlnPerKwh: seller.dynamic.markupPlnPerKwh,
+      floorPlnPerKwh: seller.dynamic.floorPlnPerKwh ?? null,
+    },
+    distributionPlnPerKwh: network.distributionPlnPerKwh,
+    standingPlnPerMonth: network.standingPlnPerMonth,
+    subscriptionPlnPerMonth: operator.subscriptionPlnPerMonth,
+    schedule: network.schedule,
+    defaultZone: network.defaultZone,
+  };
 }

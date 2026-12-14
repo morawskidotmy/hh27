@@ -2,14 +2,17 @@
   "note": [
     "Przesuń Prąd: taryfy dla gospodarstw domowych, grupy G, rok 2026.",
     "Two sellers (sprzedawca z urzędu) and the two distribution operators they are paired with.",
-    "Every price is transcribed from the URE-approved tariff document named in `source`,",
-    "never from a comparison site. All prices are netto, in PLN per kWh or per month, exactly",
+    "Every price of a tariff group is transcribed from the URE-approved tariff document named in",
+    "`source`, never from a comparison site. All prices are netto, in PLN per kWh or per month, exactly",
     "as printed; VAT and excise are applied by src/lib/tariff.js.",
     "Zone ids are the operator's own words for its zones (strefa dzienna/nocna, szczytowa/",
     "pozaszczytowa), because they appear on a household's bill. The `schedule` rules use",
     "English keywords (`day`: any/workday/free, `from`/`to` as wall-clock hours, `to` exclusive,",
     "`months` as a list of 1-12) because they are code, not data.",
-    "A household cannot choose its operator: the seller in `sellers` names the operator it sells on."
+    "A household cannot choose its operator: the seller in `sellers` names the operator it sells on.",
+    "A seller may also carry a `dynamic` block: a cennik rather than a tariff group, priced off the",
+    "day-ahead index plus a fixed addition. Its `source` is the seller's own offer page, not a URE",
+    "decision, and every derived figure is written next to the number it explains."
   ],
   "validFrom": "2026-01-01",
   "validTo": "2026-12-31",
@@ -127,6 +130,39 @@
         "G11": { "name": null, "energyPlnPerKwh": { "calodobowa": 0.497 } },
         "G12": { "name": null, "energyPlnPerKwh": { "dzienna": 0.543, "nocna": 0.413 } },
         "G12w": { "name": null, "energyPlnPerKwh": { "szczytowa": 0.622, "pozaszczytowa": 0.413 } }
+      },
+      "dynamic": {
+        "name": "Ceny Dynamiczne",
+        "source": "https://www.tauron.pl/dla-domu/prad/prad-z-usluga/ceny-dynamiczne",
+        "index": "RDN Fixing I (TGE)",
+        "note": [
+          "Cennik, nie taryfa: cena energii to notowanie RDN Fixing I plus stały dodatek sprzedawcy,",
+          "rozliczana godzinowo jako średnia ważona zużyciem (tauron.pl, sekcja 'Co wpływa na rachunek końcowy').",
+          "Strona podaje dodatek jako 0,1097 zł/kWh brutto. Nasz łańcuch liczy akcyzę osobną pozycją,",
+          "więc dodatek netto ponad akcyzą to 0,1097 / 1,23 - 0,005 = 0,0842, a brutto ponad notowanie",
+          "wychodzi dokładnie 0,1097. test/dynamic.test.js pilnuje tej zgodności do grosza."
+        ],
+        "markupPlnPerKwh": 0.0842,
+        "publishedMarkupGrossPlnPerKwh": 0.1097,
+        "floorPlnPerKwh": 0.005,
+        "floorNote": [
+          "Cena minimalna: gdy średnia ważona cena energii w okresie rozliczeniowym spadnie poniżej progu,",
+          "do rozliczenia idzie próg (mechanizm opisany na tauron.pl). Próg 0,0062 zł/kWh brutto pochodzi",
+          "z omówień cennika, nie z samego dokumentu; netto to 0,0062 / 1,23 = 0,005. Na pakiecie roku 2025",
+          "próg nie wiąże w żadnym miesiącu (najniższa średnia to 0,4306 zł/kWh), więc nie rusza żadnej liczby."
+        ],
+        "networkAlternative": {
+          "group": "G14dynamic",
+          "source": "https://tauron-dystrybucja.pl/-/media/offer-documents/dystrybucja/aktualna-taryfa/wyciag-z-taryfy-td-sa-na-rok-2026-dla-odbiorcow-grup-g.ashx",
+          "decision": "DRE.WRE.4211.54.8.2025.ASa1, 17 December 2025",
+          "classesPlnPerKwh": { "S1": 0.0224, "S2": 0.0893, "S3": 0.3881, "S4": 2.3756 },
+          "note": [
+            "Grupa dystrybucyjna G14dynamic: cztery strefy (zalecane użytkowanie, normalne, zalecane",
+            "oszczędzanie, wymagane ograniczenie), stawki netto z taryfy OSD na 2026. Godziny stref",
+            "publikuje PSE w Energetycznym kompasie dzień wcześniej i zmieniają się z dnia na dzień,",
+            "a tej historii nie mamy w pakiecie, więc sieci nie wyceniamy po strefach."
+          ]
+        }
       }
     },
     "pge": {
