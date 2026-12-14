@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 import { instantOfSlot, parsePriceCsv } from '../src/lib/series.js';
 import { parseLoadCsv } from '../src/lib/load.js';
+import { parseCarbonCsv } from '../src/lib/carbon.js';
 import { localClock, localDateKey, utcFromLocal } from '../src/lib/warsaw.js';
 
 const series = parsePriceCsv(
@@ -11,6 +12,10 @@ const series = parsePriceCsv(
 );
 
 const load = parseLoadCsv(await readFile(new URL('../src/data/load-2025.csv', import.meta.url), 'utf8'));
+
+const carbon = parseCarbonCsv(
+  await readFile(new URL('../src/data/carbon-2025.csv', import.meta.url), 'utf8'),
+);
 
 const STEP_MS = series.stepMinutes * 60_000;
 
@@ -110,13 +115,20 @@ test('negative prices are common enough to be the product, not an anecdote', () 
   assert.ok(negative < series.values.length / 10, `${negative} negative slots is implausible`);
 });
 
-test('the load year sits on the price timeline, slot for slot', () => {
+test('the derived years sit on the price timeline, slot for slot', () => {
   assert.equal(load.stepMinutes, 15);
   assert.equal(load.startUtc, series.startUtc, 'both series must start at the same instant');
   assert.equal(load.values.length, series.values.length);
   assert.equal(load.meta.filled, '0', 'the file should need no filling');
   assert.match(load.meta.sourceUrl, /^https:\/\/api\.raporty\.pse\.pl\/api\/kse-load$/);
   assert.equal(load.meta.period, '2025-01-01 00:00 .. 2026-01-01 00:00 local');
+
+  // The carbon year is derived from a different source and must still name the
+  // same quarter-hour in slot i, or the plan would price one hour and move
+  // another.
+  assert.equal(carbon.stepMinutes, series.stepMinutes);
+  assert.equal(carbon.startUtc, series.startUtc, 'the carbon year must start at the same instant');
+  assert.equal(carbon.values.length, series.values.length);
 });
 
 test('the load year has every local day, including the two the clock changes', () => {
