@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 import { calendarFor } from '../src/lib/calendar.js';
-import { backgroundYear, planYearFor } from '../src/lib/plan-year.js';
+import { parseCarbonCsv } from '../src/lib/carbon.js';
+import { backgroundYear, planYearFor, planYearForOptions } from '../src/lib/plan-year.js';
 import { SLOT_HOURS } from '../src/lib/prices.js';
 import { DEFAULT_ANSWERS, profileFor, profileYear } from '../src/lib/profile.js';
 import { APPLIANCES, loadShape } from '../src/lib/schedule.js';
 import { parsePriceCsv } from '../src/lib/series.js';
+import { resolveTariffs } from '../src/lib/tariff.js';
+import { planYearTradeoff } from '../src/lib/tradeoff.js';
 
 /**
  * The background the plan's fuse is checked against.
@@ -22,6 +25,9 @@ import { parsePriceCsv } from '../src/lib/series.js';
  */
 
 const prices = parsePriceCsv(await readFile(new URL('../src/data/prices-2025.csv', import.meta.url), 'utf8'));
+const carbon = parseCarbonCsv(await readFile(new URL('../src/data/carbon-2025.csv', import.meta.url), 'utf8'));
+const data = JSON.parse(await readFile(new URL('../src/data/tariffs.json', import.meta.url), 'utf8'));
+const { options, terms } = resolveTariffs(data);
 const timeline = profileYear();
 const calendar = calendarFor(timeline);
 
@@ -157,15 +163,93 @@ test('a car that charges at night is taken out across midnight', () => {
   assert.ok(houseMeter[night] - house.kwhPerSlot[night] > 1.5, 'the charger should be gone from the background');
 });
 
-test('the naive arm on the recovered background is the measured year', () => {
-  // The meter a household hands over runs the cycles at the usual evening, which
-  // is exactly the arm every saving is measured against: background plus cycles
-  // there has to be the year the meter measured.
-  const evening = meterFrom(FLAT, model.kwhPerSlot, { washing: 19, dishwasher: 20 });
-  const background = backgroundYear({ answers: FLAT, timeline, measured: evening });
-  const plan = planYearFor({ answers: FLAT, prices, timeline, background: background.kwhPerSlot });
-  const peak = Math.max(...evening.map((kwh) => kwh / SLOT_HOURS));
+test('the naive arm on the recovered background is the measured year, in energy and in kilograms', () => {
+  // The meter runs the wash at 08:00 and the dishwasher at 21:00; the model would
+  // run them at 19:00 and 20:00. "Bez planu" has to be the year the meter
+  // measured — its peak and its grams — or every saving is measured against a
+  // household that does not exist.
+  const measured = meterFrom(FLAT, model.kwhPerSlot, { washing: 8, dishwasher: 21 });
+  const household = backgroundYear({ answers: FLAT, timeline, measured });
+  assert.deepEqual(household.hours, { washing: '08:00', dishwasher: '21:00' });
+
+  const plan = planYearFor({
+    answers: FLAT,
+    prices,
+    timeline,
+    carbon,
+    background: household.kwhPerSlot,
+    naiveTimes: household.hours,
+  });
+
+  // Background plus the cycles where the meter runs them is the meter's own year.
+  for (let i = 0; i < measured.length; i++) {
+    assert.ok(
+      Math.abs(plan.naive.kwhPerSlot[i] + household.kwhPerSlot[i] - measured[i]) < 1e-9,
+      `slot ${i}: the baseline is not the year the meter measured`,
+    );
+  }
+  const peak = Math.max(...measured.map((kwh) => kwh / SLOT_HOURS));
   assert.ok(Math.abs(plan.naive.peakKw - peak) < 1e-6, `${plan.naive.peakKw} kW against the meter's ${peak} kW`);
+
+  // The kilograms are the meter's own cycles: what it measured above the
+  // background it left behind.
+  let expectedKg = 0;
+  for (let i = 0; i < measured.length; i++) expectedKg += (measured[i] - household.kwhPerSlot[i]) * carbon.values[i];
+  expectedKg /= 1000;
+  assert.ok(
+    Math.abs(plan.naive.carbonKg - expectedKg) < 1e-6,
+    `${plan.naive.carbonKg} kg against the meter's own ${expectedKg} kg`,
+  );
+
+  // And the model's evening is a different household on the same background: the
+  // hours are what makes the difference, not the array.
+  const evening = planYearFor({ answers: FLAT, prices, timeline, carbon, background: household.kwhPerSlot });
+  assert.ok(
+    plan.naive.kwhPerSlot.some((kwh, i) => Math.abs(kwh - evening.naive.kwhPerSlot[i]) > 1e-9),
+    'the model evening should not be the meter',
+  );
+  assert.ok(evening.naive.carbonKg > plan.naive.carbonKg, 'the evening is the dirtier baseline here');
+  assert.ok(evening.naive.cost > plan.naive.cost, 'and the dearer one, so the saving is smaller against it');
+});
+
+test('every offer and the carbon arm read the same metered hours', () => {
+  // The page and the CLI ask for the plan of each offer and for the two ends of
+  // the slider; all of them are measured against one baseline, or the rows of
+  // one card would be savings against different households.
+  const measured = meterFrom(FLAT, model.kwhPerSlot, { washing: 8, dishwasher: 21 });
+  const household = backgroundYear({ answers: FLAT, timeline, measured });
+  const mine = options.filter((option) => option.operatorName === data.operators.tauron.name);
+  const direct = planYearFor({
+    answers: FLAT,
+    prices,
+    timeline,
+    background: household.kwhPerSlot,
+    naiveTimes: household.hours,
+  });
+
+  const { rows } = planYearForOptions({
+    answers: FLAT,
+    prices,
+    options: mine,
+    terms,
+    timeline,
+    background: household.kwhPerSlot,
+    naiveTimes: household.hours,
+  });
+  assert.ok(rows.length > 1);
+  for (const row of rows) {
+    assert.deepEqual(row.plan.naive.kwhPerSlot, direct.naive.kwhPerSlot, `${row.option.id} has another baseline`);
+  }
+
+  const trade = planYearTradeoff({
+    answers: FLAT,
+    prices,
+    carbon,
+    timeline,
+    background: household.kwhPerSlot,
+    naiveTimes: household.hours,
+  });
+  assert.deepEqual(trade.cheapest.naive.kwhPerSlot, direct.naive.kwhPerSlot, 'the carbon arm drifted from the money arm');
 });
 
 test('the fuse reads the background it is given', () => {

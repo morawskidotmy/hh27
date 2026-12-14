@@ -241,6 +241,33 @@ test('a household already on a zone tariff reads what its own plan gains', () =>
   assert.doesNotMatch(text, /kosztuje -/, 'a plan cannot cost a negative amount');
 });
 
+test('the card names the meter when the baseline is the household\'s own week', () => {
+  const rows = rowsFor(DEFAULT_ANSWERS);
+  const current = rows.find((row) => row.option.id === g11.id);
+  const trade = {
+    cheapest: { naive: { carbonKg: 272 }, planned: { carbonKg: 204 } },
+    savedKg: 6.33,
+    extraCost: 4.92,
+  };
+
+  const metered = describePlanYear({
+    plan: current.plan,
+    rows,
+    current,
+    premium: 288.2,
+    trade,
+    metered: true,
+    naiveHours: { washing: '07:00', dishwasher: '20:00' },
+  });
+  assert.match(metered, /Bez planu kładę cykle tam, gdzie pokazuje je Twój licznik: pralka o 07:00, zmywarka o 20:00\./);
+  assert.match(metered, /spada z 272 kg o zwykłych godzinach do 204 kg/);
+  assert.doesNotMatch(metered, /wieczorem/, 'a metered household does not necessarily run its wash in the evening');
+
+  const model = describePlanYear({ plan: current.plan, rows, current, premium: 288.2, trade });
+  assert.match(model, /spada z 272 kg wieczorem do 204 kg/);
+  assert.doesNotMatch(model, /Twój licznik/);
+});
+
 test('the carbon sentence never prices a plan below zero', () => {
   const rows = rowsFor(DEFAULT_ANSWERS);
   const current = rows.find((row) => row.option.id === g11.id);
