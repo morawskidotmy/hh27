@@ -328,4 +328,8 @@ test('the audit prices the meter, not the model', async () => {
   const direct = billFor(audit.kwhPerSlot, timeline, option, terms, { phases: 'singlePhase' });
   assert.ok(Math.abs(direct.gross - audit.current.bill.gross) < 0.005);
   assert.equal(audit.profile.measured.coverage, 365);
+  // The measured year leaves the audit with the bill, so the page can build the
+  // background and the year plan from the same numbers the report priced.
+  assert.equal(model.measuredYear, null);
+  assert.deepEqual(audit.measuredYear.kwhPerSlot, audit.kwhPerSlot);
 });
