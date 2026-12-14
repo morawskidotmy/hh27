@@ -28,7 +28,7 @@ npm run dev     # http://localhost:5173
 ## Test it
 
 ```bash
-npm test        # node --test, 162 tests, a few seconds
+npm test        # node --test, 176 tests, a few seconds
 npm run audit   # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
 npm run plan    # a year of cycles placed under a deadline and the household's fuse
@@ -47,6 +47,7 @@ regenerate and check them:
 npm run fetch:prices -- --year 2025   # a year of PSE prices, about 90 seconds
 npm run fetch:load -- --year 2025     # a year of national load, the same shape
 npm run fetch:carbon -- --year 2025   # a year of grid carbon intensity, one request
+npm run fetch:day -- --date 2026-12-13  # one day of prices and its carbon intensity
 npm run verify:data                   # re-fetch 9 days and compare to the last decimal
 ```
 
@@ -105,6 +106,16 @@ prices that year under every tariff of the operator the household is on:
   moves 2 540 kWh, saves **979,01 zł** on G12w and **949,95 zł** on the dynamic contract (91% of
   its premium), and stops the usual evening from breaking its own 11 kW connection in 6
   quarter-hours of the year. On a flat tariff the plan is worth nothing, which is the point;
+- **the złoty/CO₂ slider, and the honest answer it gives**: the scheduler takes a second
+  objective — a shadow price for a kilogram of CO₂, `price + carbonPrice × intensity`, searched
+  exactly like the money alone — and the day card runs it from 0 to 8,83 zł/kg on the bundled
+  day. On 2026-12-13 the plan does not move at any price: the cheapest quarter-hour (00:00,
+  424,21 zł/MWh) is also the cleanest (617 g CO₂eq/kWh), so the sentence under the slider says
+  there is nothing to sell. Over 2025 the same slider is worth **6,3 kg for 4,92 zł a year**,
+  because the money-first plan already captures 91% of the carbon a plan can save. The two
+  extremes differ on 344 of 365 days at quarter-hour resolution — 2025-01-01 is cheapest at
+  10:00 and cleanest at 19:30 — and the plan still barely moves, because a cycle needs two
+  hours and the hours it can take are mostly cheap and clean together;
 - **the scale view**: the same plan repeated across the country, on the real national load curve.
   A hundred thousand flats of four take **203 MW** off the grid at 20:00, when the wash and the
   dishwasher overlap, against the **20 221 MW** the country draws at that time of day on average —
@@ -150,9 +161,9 @@ prices that year under every tariff of the operator the household is on:
 It is a working calculator with two gaps left in the open: the plan runs on the published
 day-ahead curve, not on a forecast of tomorrow's; and the dynamic contract is priced on the
 household's current distribution group, because the G14dynamic zones come from a compass PSE
-publishes a day ahead and that history is not bundled. The forecast and the złoty/CO₂ slider are
-next; `PLAN.md` is the order they happen in. The consumption year is no longer one of the gaps: a
-household can upload its own export and the report is priced on it.
+publishes a day ahead and that history is not bundled. The forecast is next; `PLAN.md` is the
+order the rest happens in. The consumption year is no longer one of the gaps: a household can
+upload its own export and the report is priced on it.
 
 ## Layout
 
@@ -164,6 +175,7 @@ src/lib/prices.js     price series, window cost, cheapest window
 src/lib/load.js       the national load year, same codec under its own column
 src/lib/carbon.js     the fuel factors, the method, and one quarter-hour's intensity
 src/lib/schedule.js   cycles, windows, the fuse, and an exact constrained search
+src/lib/tradeoff.js   the złoty/CO₂ shadow price, the slider, and the sentence under it
 src/lib/plan-year.js  365 days of cycles at the usual times and at the planned ones
 src/lib/scale.js      the same plan in a thousand households, on the national load curve
 src/lib/profile.js    the eight questions, and a year of quarter-hours from them
@@ -183,6 +195,7 @@ scripts/lib/          the PSE fetch, the dense year and the spot check, shared b
 scripts/fetch-prices.mjs   rebuild a year of prices from PSE
 scripts/fetch-load.mjs     rebuild a year of national load from PSE
 scripts/fetch-carbon.mjs   derive a year of carbon intensity from the generation mix
+scripts/fetch-day.mjs      rebuild the bundled day: PSE prices and its carbon intensity
 scripts/make-meter-sample.mjs  rebuild the synthetic export the page offers to try
 scripts/verify-prices.mjs  check the bundled prices against the live API
 scripts/verify-load.mjs    check the bundled load against the live API
@@ -200,7 +213,8 @@ licence notes are in [`docs/research/DATA.md`](docs/research/DATA.md).
 
 - **Prices and load**: PSE, the Polish transmission operator, at 15-minute resolution.
 - **Generation mix**: energy-charts.info (Fraunhofer ISE), 15-minute, CC BY 4.0 — the
-  source of the carbon-intensity estimate, credited in the page footer.
+  source of the carbon-intensity estimate for the bundled year and for the bundled day,
+  credited in the page footer.
 - **Tariff prices**: the 2026 tariffs approved by URE for TAURON and PGE, transcribed into
   `src/data/tariffs.json` with each decision number and source document, plus TAURON's dynamic
   cennik (the RDN Fixing I index and the seller's addition) and the operator's G14dynamic

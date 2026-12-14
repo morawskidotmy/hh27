@@ -31,7 +31,12 @@ built on, and the hourly variant is the one net-billing prosumers sell at.
   `dtime_utc` minus one slot and the local labels are ignored.
 
 The bundled day `src/data/day-2026-12-13.json` is this endpoint, unmodified except for
-rounding to 2 decimals: min 424.21, max 2 078.71, mean 989.77.
+rounding to 2 decimals: min 424.21, max 2 078.71, mean 989.77. Since the plan screen draws a
+carbon curve beside the price and a slider trades one against the other, the file also carries
+that day's **grid carbon intensity** — 96 values, 616.99 to 804.39 g CO₂eq/kWh, mean 723.82 —
+computed from the same energy-charts response and the same factors as the year in §3, and
+written by `npm run fetch:day -- --date 2026-12-13`. One day is one request, so the file is
+2.5 kB and can be refreshed whenever the demo wants a current day.
 
 ### The bundled year, `src/data/prices-2025.csv`
 
@@ -202,8 +207,10 @@ as an estimate.
 | solar | 48 | IPCC AR5 Annex III, utility-scale PV, median |
 | other renewables | 38 | IPCC AR5 Annex III, geothermal median |
 | wind onshore | 11 | IPCC AR5 Annex III, wind onshore, median |
+| wind offshore | 12 | IPCC AR5 Annex III, wind offshore, median; Poland's first farm appears in the 2026 mixes |
 | hydro | 24 | IPCC AR5 Annex III, hydropower, median |
 | pumped storage | 0 | its emissions are counted at the charging slot |
+| grid battery | 0 | the same rule: the energy was bought at the charging slot |
 
 Two tables rather than one because coal is half of Polish generation and the IPCC publishes
 a single "Coal — PC" row (820) that cannot separate lignite from hard coal, while UNECE

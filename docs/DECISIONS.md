@@ -678,3 +678,71 @@ and the year plan's fuse still uses the model's background — noted as an open 
 `PLAN.md`, since a meter measures the flexible loads too and adding real cycles on top would
 count them twice. A metered year also stops the report from claiming the panels, so a prosumer's
 net-billing credit is still missing from the money, as it was before.
+
+## 2026-12-14 — The second objective is a shadow price, and the slider is its range
+
+**Decision.** `src/lib/schedule.js` takes a `carbon` series (g CO₂eq/kWh per slot) and a
+`carbonPrice` (zł per kg), and minimises `prices[i] + carbonPrice × carbon[i]`. The price is
+PLN/MWh and the intensity g/kWh, so the sum needs no conversion factor. The search stays exact
+for that one number, and the answer still reports the money and the kilograms separately.
+`src/lib/tradeoff.js` turns a slider position into the price: `t × (price spread ÷ carbon
+spread)`, so at 0 the plan follows złoty and at 1 a kilogram is worth as much as the whole
+price range over the whole carbon range. Among plans that tie at the shadow price, the search
+keeps the one with fewer grams, which is what makes the plan move monotonically as the slider
+does. The day card, `npm run plan` and `test/tradeoff.test.js` all read the same module.
+
+**Why a shadow price rather than a weighted score.** A blend of `price + w × carbon` needs a
+weight with no unit and no sentence; a shadow price is złoty per kilogram, a number a person can
+argue with, and it makes both ends of the slider explainable in one line each. It also keeps one
+exact search instead of two code paths, and the monotonicity the slider needs follows from the
+search being exact for each price rather than from a claim about the data. `test/tradeoff.test.js`
+checks that monotonicity over five stops of the year, because the year is 365 coupled solves and
+the theorem covers one.
+
+**What the data says, and it is not a trade-off to sell.** On the bundled day, 2026-12-13, the
+cheapest quarter-hour (00:00, 424,21 zł/MWh) is also the cleanest (617 g/kWh), and both
+appliances' earliest feasible hour wins on both objectives, so the plan does not move at any
+shadow price up to a hundred times the top. Over 2025 the money-first plan emits **203,7 kg**
+against the clean-first plan's **197,4 kg**: **6,3 kg for 4,92 zł a year**, and the money-first
+plan already captures **91%** of the carbon saving that moving the cycles at all can reach
+(271,7 kg at the evening times down to 197,4). At quarter-hour resolution the two extremes
+differ on **344 of 365 days** — 2025-01-01 is cheapest at 10:00 (−282,14 zł/MWh, 588,52 g) and
+cleanest at 19:30 (50,36 zł/MWh, 449,14 g) — and the plan still barely moves, because a cycle
+needs two hours and the hours a cycle can take are mostly cheap and clean together. Both facts
+are in the interface, and the sentence under the slider says which one applies.
+
+**Rejected.** *A lexicographic "carbon first" mode at the far end* — it would make "najczyściej"
+literally true, and it costs a second comparator inside the search for 0,9 kg a year: ten times
+the top price buys 0,9 kg for 7,4 zł, a hundred times buys 0,02 kg more, so the slider stops
+where the next gram stops being worth its price and the test states the residual instead of
+hiding it. *A fixed price of carbon, such as the EU ETS's ~300 zł/t* — 0,3 zł/kg moves nothing on
+either bundled series, and a household does not buy permits; the number would be a policy
+analogy standing in for a decision. *A weighted score with the weight on a 0–1 scale* — the same
+thing with the units thrown away.
+
+**Cost.** The slider's top is a normalised number, so the day card prints **8,83 zł/kg** — the
+ratio of that day's ranges — which is far above any market price for carbon and needs the one
+sentence of explanation under it. The day card's plan does not move on the bundled day, so the
+feature's visible payoff is the year's 6,3 kg and the honesty of saying so; a day on which the
+two objectives part would show the plan moving, and the code prints that case (tested on a
+hand-built day) the first time the bundled day is one.
+
+## 2026-12-14 — A 2026 mix prices offshore wind at 12 and a battery at zero
+
+**Decision.** `EMISSION_FACTORS` gains `wind_offshore` at 12 g CO₂eq/kWh (IPCC AR5 Annex III,
+wind offshore median) and `battery` at 0, and `battery_consumption` joins `NOT_GENERATION`. The
+bundled `carbon-2025.csv` was regenerated so its header states the same table the code uses; the
+values are unchanged to the last decimal because the 2025 response carries neither series.
+
+**Why.** The open question in `PLAN.md` said the refresh fails loudly until these are decided,
+and it did: a day of 2026 carbon was needed for the plan screen, and `carbonIntensity` refused
+the mix. The rules are the ones already applied to their 2025 neighbours: a renewable gets a
+published lifecycle median of its own, and a storage discharge is zero because the energy was
+bought at the charging slot, where its emissions are counted — exactly how pumped storage is
+already treated. Charging a battery is demand, so it is skipped like pumped-storage consumption
+rather than subtracted from the mix.
+
+**Cost.** Offshore wind at 12 against onshore at 11 is a rounding difference in Poland's mix
+today, and a battery that is charged on a coal-heavy night and discharged at noon is counted as
+clean at noon — the same methodological compromise the file's header already states, and the
+reason the interface calls the number an estimate and never leads with it.

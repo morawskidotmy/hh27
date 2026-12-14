@@ -4,8 +4,8 @@ The backlog the loop executes, in order. One item per iteration unless an item i
 Every item ends with something checkable — a command, a number, or a rendered screen.
 
 **Next three:** the household forecast for tomorrow, with its error on held-out days · the
-złoty/CO₂ slider, now that the scheduler can take a second objective · the explanation panel
-that names the slot each placement beat.
+explanation panel that names the slot each placement beat · the five-minute demo recorded
+against the script in `CONCEPT.md`.
 
 ## Where the project is
 
@@ -15,10 +15,13 @@ household is on — including the dynamic contract, which follows the exchange i
 price list — names the cheapest, and says what the switch is worth. Under the report, the
 same page places a wash, a dishwasher and a car on a real PSE day, under the household's own
 fuse, states what a year of that plan is worth, and multiplies it by a thousand, ten thousand
-or a hundred thousand households on the real national load curve. The whole of 2025 is bundled
-three times, slot for slot on the same 35 040 quarter-hours: 239 kB of day-ahead prices, 309 kB
-of national load and 242 kB of grid carbon intensity, each with a script that rebuilds it and a
-test that pins it. 162 tests pass with no install step, in a few seconds. The page is live at
+or a hundred thousand households on the real national load curve. That day carries both of its
+curves — 96 quarter-hours of price and 96 of carbon intensity from the same date — and a slider
+under the chart prices a kilogram of CO₂ from 0 to the ratio of the day's ranges, re-solving the
+plan as it moves. The whole of 2025 is bundled three times, slot for slot on the same 35 040
+quarter-hours: 239 kB of day-ahead prices, 309 kB of national load and 242 kB of grid carbon
+intensity, each with a script that rebuilds it and a test that pins it. 176 tests pass with no
+install step, in a few seconds. The page is live at
 <https://morawskidotmy.github.io/hh27/>.
 
 ```bash
@@ -32,6 +35,7 @@ npm run plan -- --building house --heating heatPump --hot-water heatPump --car e
 npm run audit -- --kwh 6000 --phases three
 npm run verify:data   # re-fetch 9 days from PSE (4 price, 5 load), compare to the last decimal
 npm run fetch:carbon  # rebuild the carbon year from one request, about three seconds
+npm run fetch:day     # rebuild the bundled day: PSE prices and its carbon, one request
 npm run sample:meter  # rebuild the 90-day sample export the page offers to try
 ```
 
@@ -162,6 +166,7 @@ they part.
 - [x] Compute carbon intensity for the year into `src/data/carbon-2025.csv` — `scripts/fetch-carbon.mjs` writes 35 040 slots in 242 kB from a single energy-charts request, the formula, the factors and the excluded series are in the file's own header, the year runs **294.92–904.79** g CO₂eq/kWh with a mean of **656.04**, and `test/carbon.test.js` keeps that mean within 20% of Ember's published 588.6
 - [x] Confirm the licence for energy-charts data and record the attribution string in `DATA.md` and in the interface footer — the v2 response declares `CC BY 4.0 … attribution: energy-charts.info`, `DATA.md` §3 records it with the terms, and the footer credits *energy-charts.info / Fraunhofer ISE, CC BY 4.0*, checked by screenshot at 390 and 1100 px
 - [x] Transcribe 2026 tariffs for Tauron and PGE into `src/data/tariffs.json` — two sellers times three groups, each with the decision number, the source URL and the validity period of its URE document; `test/tariff.test.js` asserts every tariff prices every zone it can bill and carries both standing charges, and three published annual bills reproduce to the grosz. G13, G12n, G12as, G12e and G14dynamic are deliberately left out; `docs/DECISIONS.md` says why
+- [x] Bundle one real day with both of its curves — `scripts/fetch-day.mjs` writes `src/data/day-2026-12-13.json` from two requests on the same date: 96 quarter-hours of PSE price (424,21 to 2 078,71 zł/MWh, mean 989,77) and 96 of grid carbon intensity (616,99 to 804,39 g CO₂eq/kWh, mean 723,82) computed with the same factors as the year, so the chart and the slider describe one day rather than two. The 2026 mix needed the two factors `PLAN.md` had left open (offshore wind 12, battery 0), which is why `carbon-2025.csv` was regenerated with the same header — its values did not move. `test/tradeoff.test.js` pins the slot count, the start instant, both extremes and the licence
 - [x] A test that the bundled years are complete — `test/data.test.js`: all three files start on the same instant with 35 040 slots, 365 local days each, 96 slots per day except 92 on 2025-03-30 and 100 on 2025-10-26, no gap between consecutive instants, no load jump a system could not make, and the extremes of every year pinned
 
 ## Phase 2 — the household
@@ -183,7 +188,7 @@ they part.
 
 - [ ] Household forecast for tomorrow — a small model fitted offline on the bundled year, with its error reported on held-out days against a seasonal-naive baseline
 - [x] Constrained scheduler — `src/lib/schedule.js` places each cycle inside its window with a deadline and under the household's shared fuse, including the background the rest of the house draws; the search is exact and checked against a brute force over every combination on the bundled day at four fuse sizes; `test/plan-year.test.js` runs all 365 bundled days and asserts **zero deadline and zero capacity violations** for the flat of four and for the heat-pump house with a car, while the usual evening breaks that house's 11 kW connection in 6 quarter-hours; `npm run plan` prices the year at **205,07 zł** on the dynamic contract against the **288,20 zł** premium, and **979,01 zł** for the house on G12w
-- [ ] The złoty/CO₂ slider — moving it changes the plan, both endpoints are explainable in one sentence each, and a test names the days where the cheapest slot is not the cleanest: price and carbon correlate at r = 0.67, so the slider must not sell a trade-off bigger than the year really has
+- [x] The złoty/CO₂ slider — `src/lib/schedule.js` takes a `carbon` series and a `carbonPrice` (zł/kg) and minimises `price + carbonPrice × intensity` exactly, still reporting the money and the grams apart; `src/lib/tradeoff.js` maps a slider position to that price, so at 0 the plan follows złoty and at 1 a kilogram is worth as much as the whole price range over the whole carbon range. On the bundled day the plan does not move at any price, because the cheapest quarter-hour (00:00, 424,21 zł/MWh) is also the cleanest (617 g/kWh) — the sentence under the slider says there is nothing to sell. Over 2025 the far end is **6,3 kg for 4,92 zł** a year, and the money-first plan already captures **91%** of the carbon a plan can save (271,7 kg at the evening times, 203,7 planned, 197,4 at the far end); the two extremes differ on **344 of 365 days** at quarter-hour resolution (2025-01-01: cheapest 10:00 at −282,14 zł/MWh and 588,52 g, cleanest 19:30 at 50,36 zł/MWh and 449,14 g) and the plan still barely moves, which is the honest version of a trade-off this data does not have. `test/tradeoff.test.js` pins the hand-computed flip on a built series, the monotonicity over five stops of the year, both ends of the day and the year, and the copy in all three cases
 - [ ] Explanation panel — every placement names the slot it beat and the difference
 - [ ] Tomorrow view uses the real published curve when it exists and says so when it is a forecast
 
@@ -198,13 +203,13 @@ they part.
 
 ## Open questions
 
-- The live generation mix for 2026 carries two series the bundled carbon year never saw:
-  `wind_offshore` (Poland's first offshore farm) and `battery` / `battery_consumption` (grid
-  storage, signed). A 2026 carbon year needs a factor for each — 12 g/kWh for offshore wind on
-  the IPCC's wind median, 0 for battery discharge with the charging slot excluded, the way pumped
-  storage is already treated — because `carbonIntensity` refuses an unknown series rather than
-  skipping it, so the refresh fails loudly until then. Found by reading the 2026 mix while
-  checking what a day of carbon would cost.
+- The bundled day ages. `src/data/day-2026-12-13.json` is a fixed date, so the plan card is a
+  demonstration of a real day rather than tomorrow; `npm run fetch:day -- --date <today>` is the
+  one command that refreshes it, and the forecast item is what would make "tomorrow" true.
+- The year's carbon comes from the model's cycles even when a meter export is loaded, for the
+  same reason the fuse does: the meter measures the flexible loads too, so adding real cycles on
+  top would count the wash twice. The money is unaffected; the kilograms on the year card are the
+  model's.
 
 - The meter import changes the bill and the day view, but the **year plan** still takes its
   background from the model: a meter measures the flexible loads too, so subtracting them from a
