@@ -306,10 +306,11 @@ test('the card says which offer wins once the plan is followed', () => {
   assert.match(stays, /Po planie najtaniej zostaje Ceny Dynamiczne · sieć G14dynamic: 2\s915,45\szł w roku/);
   assert.match(stays, /żadna inna oferta nie schodzi niżej/);
 
-  // A roof is the one thing this figure leaves out: the plan prices the cycles
-  // without the panels, so the bill it prints is the higher one.
-  assert.match(describeAfterPlan({ afterPlan: after, current: g11, pv: true }), /Plan liczy cykle bez paneli/);
-  assert.doesNotMatch(describeAfterPlan({ afterPlan: after, current: g11 }), /bez paneli/);
+  // The ranking sentence is the ranking alone: a roof is netted into the numbers
+  // it prints (`importKwhPerSlot`), and the plan card says how much of the cycles
+  // the panels cover, so a hedge here would describe an approximation the figure
+  // no longer makes.
+  assert.doesNotMatch(stays, /panel|dach/i);
 });
 
 test('a house with electric heating changes its winner once the plan is followed', () => {

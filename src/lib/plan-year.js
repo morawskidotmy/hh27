@@ -47,6 +47,14 @@ const BUDGET = {
 const CYCLE_KWH = new Map(APPLIANCES.map((appliance) => [appliance.id, appliance.kwh]));
 
 /**
+ * The roof's free allowance, in kWh per quarter-hour: 2 kW for fifteen minutes,
+ * which is the wash's peak draw. A quarter-hour whose surplus covers this much
+ * carries a wash or a dishwasher without buying anything, so it is the scale on
+ * which the search's objective discounts a sunny slot (`planYearFor`).
+ */
+const ROOF_FREE_KWH = 0.5;
+
+/**
  * The flexible loads a household's answers imply: which cycles, how many a year,
  * and how much energy they carry.
  *
@@ -102,20 +110,24 @@ export function flexibleLoads(answers) {
  * @param {Partial<import('./profile.js').Answers>} input.answers
  * @param {{startUtc: number, stepMinutes: number, slots?: number}} input.timeline
  * @param {number[] | null} [input.measured] the household's measured year, kWh per slot
- * @returns {{kwhPerSlot: number[], source: 'model'|'meter', hours: Record<string, string>|null}}
+ * @returns {{kwhPerSlot: number[], surplus: Float64Array, source: 'model'|'meter', hours: Record<string, string>|null}}
  */
 export function backgroundYear({ answers: input, timeline, measured = null }) {
   const answers = normalizeAnswers(input);
   if (measured === null) {
-    const house = profileFor({ ...answers, appliances: [], car: 'none' }, timeline);
-    return { kwhPerSlot: house.kwhPerSlot, source: 'model', hours: null };
+    const house = backgroundProfile(answers, timeline);
+    return { kwhPerSlot: house.kwhPerSlot, surplus: house.pvSurplusKwh, source: 'model', hours: null };
   }
 
   const slots = timeline.slots ?? measured.length;
   if (measured.length !== slots) throw new Error(`${measured.length} measured slots for ${slots} profile slots`);
   const calendar = calendarFor(timeline, slots);
   const loads = flexibleLoads(answers);
-  if (loads.length === 0) return { kwhPerSlot: measured.slice(), source: 'meter', hours: {} };
+  // A measured year is imported energy already, so it holds no roof to spend:
+  // the report stops claiming the panels when a meter arrives, and the plan's
+  // surplus is empty for the same reason.
+  const noSurplus = new Float64Array(slots);
+  if (loads.length === 0) return { kwhPerSlot: measured.slice(), surplus: noSurplus, source: 'meter', hours: {} };
 
   const starts = usualStarts(measured, calendar, loads);
   const background = measured.slice();
@@ -166,7 +178,25 @@ export function backgroundYear({ answers: input, timeline, measured = null }) {
     if (slot === undefined) continue;
     hours[load.id] = `${String(Math.floor(slot / 4)).padStart(2, '0')}:${String((slot % 4) * 15).padStart(2, '0')}`;
   }
-  return { kwhPerSlot: background, source: 'meter', hours };
+  return { kwhPerSlot: background, surplus: noSurplus, source: 'meter', hours };
+}
+
+/**
+ * The house the plan cannot move, as `profile.js` builds it: every component of
+ * the year except the cycles the search places.
+ *
+ * The dryer and the air conditioner are not in `APPLIANCES`, so the search never
+ * moves them and they belong here, with the house — the fuse has to see a
+ * summer afternoon's cooling, and the roof's surplus is what is left after the
+ * house has drawn on it. Leaving them out would let a household with a roof
+ * spend its air conditioner's kilowatt-hours on the wash.
+ *
+ * @param {import('./profile.js').Answers} answers
+ * @param {{startUtc: number, stepMinutes: number, slots?: number}} timeline
+ */
+function backgroundProfile(answers, timeline) {
+  const fixed = answers.appliances.filter((id) => id !== 'washing' && id !== 'dishwasher');
+  return profileFor({ ...answers, appliances: fixed, car: 'none' }, timeline);
 }
 
 /**
@@ -240,7 +270,11 @@ function usualStarts(measured, calendar, loads) {
 /**
  * @typedef {object} YearArm
  * @property {number[]} kwhPerSlot      energy the flexible loads put in each slot
+ * @property {number[]} importKwhPerSlot energy the household buys in each slot,
+ *   the roof's surplus taken out — what the bill is computed on
  * @property {number} kwh               the year's flexible energy
+ * @property {number} importKwh         the part of it bought from the grid
+ * @property {number} roofKwh           the part of it the roof covered
  * @property {number} cost              PLN of that energy at the exchange price, no network or tax
  * @property {number|null} carbonKg     kg CO2eq the year's cycles emit, null without a carbon series
  * @property {number} peakKw            the highest the connection reaches
@@ -282,6 +316,9 @@ function usualStarts(measured, calendar, loads) {
  * @param {number} [input.carbonPrice]      zł per kg CO2eq the plan is willing to pay
  * @param {number[]|null} [input.objective] PLN/MWh per slot the search minimises, default `prices`
  * @param {number[]|null} [input.background] kWh per slot the plan cannot move, default the model's
+ * @param {number[]|null} [input.surplus] kWh per slot the roof produces beyond the
+ *   background's own draw, default the background profile's own; a cycle placed
+ *   in such a quarter-hour is covered by the roof and not bought
  * @returns {PlanYear}
  */
 export function planYearFor({
@@ -294,6 +331,7 @@ export function planYearFor({
   carbonPrice = 0,
   objective = null,
   background = null,
+  surplus = null,
 }) {
   const answers = normalizeAnswers(input);
   // The household's usual times, which every saving is measured against. From
@@ -304,11 +342,16 @@ export function planYearFor({
   // answers, or — when the household uploaded a meter — from its own year with
   // the cycles taken out (`backgroundYear`), so a metered fuse is checked
   // against the house that was measured rather than the one the answers imply.
-  const backgroundKwh =
-    background ?? profileFor({ ...answers, appliances: [], car: 'none' }, timeline).kwhPerSlot;
   const slots = prices.values.length;
+  const house = background === null ? backgroundProfile(answers, timeline) : null;
+  const backgroundKwh = background ?? house.kwhPerSlot;
+  // The roof's surplus is the energy the house's own production left over, so it
+  // travels with the background: a cycle that lands there takes a kilowatt-hour
+  // the household was exporting for nothing instead of buying one.
+  const roofKwh = surplus ?? house?.pvSurplusKwh ?? new Float64Array(slots);
   if (timeline.startUtc !== prices.startUtc) throw new Error('the price year does not start on the profile timeline');
   if (backgroundKwh.length !== slots) throw new Error(`${backgroundKwh.length} background slots for ${slots} prices`);
+  if (roofKwh.length !== slots) throw new Error(`${roofKwh.length} roof slots for ${slots} prices`);
   if (carbon !== null && carbon.values.length !== slots) throw new Error(`${carbon.values.length} carbon slots for ${slots} prices`);
   if (objective !== null && objective.length !== slots) throw new Error(`${objective.length} objective values for ${slots} prices`);
 
@@ -338,6 +381,26 @@ export function planYearFor({
   const naiveUsage = baseline.slice();
   const plannedUsage = baseline.slice();
   let infeasibleDays = 0;
+
+  // What the search minimises once the roof is in play. A quarter-hour the roof
+  // fills is not bought from the grid, so it costs what the model says an
+  // exported kilowatt-hour is worth — nothing. The discount is the share of the
+  // wash's peak quarter-hour (0,5 kWh, 2 kW) that the surplus covers, so a
+  // summer noon is free, a winter noon with a trickle of sun is cheap, and a
+  // quarter-hour with no surplus keeps its price. The bill is then computed on
+  // the placements exactly (`importKwhPerSlot`), so this series only has to
+  // point the search at the right hours.
+  const roofed = (series) => {
+    let moved = false;
+    const out = series.map((price, i) => {
+      const free = roofKwh[i];
+      if (!(free > 0)) return price;
+      moved = true;
+      return price * Math.max(0, 1 - free / ROOF_FREE_KWH);
+    });
+    return moved ? out : series;
+  };
+  const search = objective === null ? roofed(prices.values) : roofed(objective);
 
   for (let d = 0; d < days.length; d++) {
     const [start, end] = days[d];
@@ -399,7 +462,7 @@ export function planYearFor({
       baseline: plannedUsage.slice(sliceStart, sliceEnd),
       carbon: carbon === null ? null : carbon.values.slice(sliceStart, sliceEnd),
       carbonPrice,
-      objective: objective === null ? null : objective.slice(sliceStart, sliceEnd),
+      objective: search === prices.values ? null : search.slice(sliceStart, sliceEnd),
     });
     if (!result.feasible) {
       infeasibleDays++;
@@ -430,7 +493,15 @@ export function planYearFor({
   const summarise = (arm, usage) => {
     let kwh = 0;
     let cost = 0;
+    let importKwh = 0;
+    const importKwhPerSlot = new Array(arm.kwhPerSlot.length);
     for (let i = 0; i < arm.kwhPerSlot.length; i++) {
+      // What the household buys: the cycle's energy less the roof's surplus in
+      // that quarter-hour. The surplus is production the house did not use, so
+      // the model's exported kilowatt-hour is worth nothing and this one is free.
+      const imported = Math.max(0, arm.kwhPerSlot[i] - roofKwh[i]);
+      importKwhPerSlot[i] = imported;
+      importKwh += imported;
       kwh += arm.kwhPerSlot[i];
       cost += arm.kwhPerSlot[i] * (prices.values[i] / 1000);
     }
@@ -444,7 +515,19 @@ export function planYearFor({
       (placement) => placement.startSlot < placement.first || placement.startSlot + placement.slots > placement.last,
     ).length;
     const carbonKg = carbon === null ? null : arm.placements.reduce((sum, placement) => sum + (placement.carbonKg ?? 0), 0);
-    return { kwhPerSlot: arm.kwhPerSlot, kwh, cost, carbonKg, peakKw, capacityViolations, deadlineViolations, placements: arm.placements };
+    return {
+      kwhPerSlot: arm.kwhPerSlot,
+      importKwhPerSlot,
+      kwh,
+      importKwh,
+      roofKwh: kwh - importKwh,
+      cost,
+      carbonKg,
+      peakKw,
+      capacityViolations,
+      deadlineViolations,
+      placements: arm.placements,
+    };
   };
 
   return {
@@ -560,6 +643,8 @@ function cycleOn(d, cycles, days) {
  * @param {number} [input.fuseKw]
  * @param {number[]|null} [input.background] kWh per slot the plan cannot move, default the model's
  * @param {Record<string, string>|null} [input.naiveTimes] the household's usual hours, default the model's
+ * @param {number[]|null} [input.surplus] kWh per slot the roof produces beyond the
+ *   background's own draw, default the background profile's own
  * @returns {{rows: {option: import('./tariff.js').TariffOption, plan: PlanYear, objective: number[]|null, naive: number, planned: number, saving: number, savingOnExchange: number}[]}}
  */
 export function planYearForOptions({
@@ -573,9 +658,21 @@ export function planYearForOptions({
   fuseKw = null,
   background = null,
   naiveTimes = null,
+  surplus = null,
 }) {
   const slots = prices.values.length;
-  const exchange = planYearFor({ answers, prices, timeline, fuseKw, background, naiveTimes });
+  // The background is built once and every row plans on it: the house a plan
+  // cannot move is the same under every offer, and so is the roof's surplus over
+  // it. Building it per row would rebuild the same 35 040 quarter-hours five
+  // times.
+  const house = background === null && surplus === null ? backgroundProfile(normalizeAnswers(answers), timeline) : null;
+  const houseKwh = background ?? house?.kwhPerSlot ?? null;
+  const roofKwh = surplus ?? house?.pvSurplusKwh ?? null;
+  const exchange = planYearFor({ answers, prices, timeline, fuseKw, background: houseKwh, naiveTimes, surplus: roofKwh });
+  // A roof breaks a flat tariff's tie: G11 charges the same in every hour, but a
+  // kilowatt-hour the panels cover costs nothing, so such a household still has
+  // a best hour and the search has to be given the marginal price to find it.
+  const roof = roofKwh !== null && roofKwh.some((kwh) => kwh > 0);
   const rows = options.map((option) => {
     const zones = zonesFor(option, timeline, slots, compass);
     const marginal = marginalPricesFor(option, terms, timeline, { slots, zones, index: prices.values });
@@ -585,12 +682,17 @@ export function planYearForOptions({
     // earliest one and call it the cheapest. Such a row keeps the exchange-priced
     // plan instead, which is the plan the day card draws, the one the scale view
     // counts, and the one the next offer would pay for.
-    const objective = marginal.some((price) => price !== marginal[0]) ? marginal : null;
-    const plan = objective === null ? exchange : planYearFor({ answers, prices, timeline, fuseKw, objective, background, naiveTimes });
+    const objective = !roof && marginal.every((price) => price === marginal[0]) ? null : marginal;
+    const plan =
+      objective === null
+        ? exchange
+        : planYearFor({ answers, prices, timeline, fuseKw, objective, background: houseKwh, naiveTimes, surplus: roofKwh });
     const settings = { phases, zones, ...(option.indexEnergy === undefined ? {} : { index: prices.values }) };
-    const naive = billFor(plan.naive.kwhPerSlot, timeline, option, terms, settings).gross;
-    const planned = billFor(plan.planned.kwhPerSlot, timeline, option, terms, settings).gross;
-    const onExchange = billFor(exchange.planned.kwhPerSlot, timeline, option, terms, settings).gross;
+    // The bill is computed on the energy the household buys, not on the energy
+    // the cycles carry: a cycle in a quarter-hour the roof fills is not bought.
+    const naive = billFor(plan.naive.importKwhPerSlot, timeline, option, terms, settings).gross;
+    const planned = billFor(plan.planned.importKwhPerSlot, timeline, option, terms, settings).gross;
+    const onExchange = billFor(exchange.planned.importKwhPerSlot, timeline, option, terms, settings).gross;
     return { option, plan, objective, naive, planned, saving: naive - planned, savingOnExchange: naive - onExchange };
   });
   return { rows };
@@ -615,11 +717,11 @@ export function planYearForOptions({
  *
  * **Why the bill is subtracted rather than re-priced.** A plan moves the same
  * energy at a different time, so the rest of the house is billed identically in
- * both arms and the whole bill falls by exactly the flexible part's saving. The
- * one place that reasoning is approximate is a roof: `profile.js` nets the
- * panels against the household's own consumption, and the plan's cycles are
- * priced without them, so a PV household's saving is the cycles' price rather
- * than what it would really pay. The card says so where it prints the figure.
+ * both arms and the whole bill falls by exactly the flexible part's saving. A
+ * roof does not break that: both arms are billed on the energy the household
+ * buys, with the surplus the roof leaves over netted out quarter-hour by
+ * quarter-hour (`importKwhPerSlot`), so a plan that moves the wash into a sunny
+ * noon saves the evening price it would have paid and nothing is counted twice.
  *
  * @param {object} input
  * @param {{option: import('./tariff.js').TariffOption, saving: number}[]} input.rows
@@ -654,18 +756,16 @@ export function afterPlanFor({ rows, bills }) {
  * @param {{option: import('./tariff.js').TariffOption, before: number, after: number, saving: number}[]} input.afterPlan
  *   as `afterPlanFor` returns it, cheapest first
  * @param {import('./tariff.js').TariffOption} input.current  the offer the household is on
- * @param {boolean} [input.pv] true when the household has panels, whose energy the plan does not net
  * @returns {string}
  */
-export function describeAfterPlan({ afterPlan, current, pv = false }) {
+export function describeAfterPlan({ afterPlan, current }) {
   const best = afterPlan[0];
   const mine = afterPlan.find((row) => row.option.id === current.id) ?? null;
   const gain = mine === null ? 0 : mine.after - best.after;
   const today = tariffName(current);
-  const roof = pv ? ' Plan liczy cykle bez paneli, więc po planie rachunek będzie niższy.' : '';
   return gain < 0.005
-    ? `Po planie najtaniej zostaje ${today}: ${money(mine?.after ?? best.after)} w roku — żadna inna oferta nie schodzi niżej.${roof}`
-    : `Po planie najtaniej wychodzi ${tariffName(best.option)}: ${money(best.after)}, o ${money(gain)} mniej niż ${today} po jej własnym planie.${roof}`;
+    ? `Po planie najtaniej zostaje ${today}: ${money(mine?.after ?? best.after)} w roku — żadna inna oferta nie schodzi niżej.`
+    : `Po planie najtaniej wychodzi ${tariffName(best.option)}: ${money(best.after)}, o ${money(gain)} mniej niż ${today} po jej własnym planie.`;
 }
 
 /**
@@ -690,7 +790,7 @@ export function describeAfterPlan({ afterPlan, current, pv = false }) {
  *   household running each cycle, null without a meter
  * @param {{option: import('./tariff.js').TariffOption, before: number, after: number, saving: number}[]|null} [input.afterPlan]
  *   the offers ranked by what they cost after their own plan, as `afterPlanFor` returns them
- * @param {boolean} [input.pv] true when the household has panels, whose energy the plan does not net
+ * @param {boolean} [input.pv] true when the household has panels, whose surplus the plan spends on the cycles
  * @returns {string}
  */
 export function describePlanYear({
@@ -709,6 +809,19 @@ export function describePlanYear({
   const counts = plan.loads.map((load) => `${load.cycles} ${plural[load.id] ?? 'cykli'}`);
   const list = counts.length === 1 ? counts[0] : `${counts.slice(0, -1).join(', ')} i ${counts[counts.length - 1]}`;
   const parts = [`W całym roku 2025 plan przenosi ${kwhText(Math.round(plan.planned.kwh))} w ${list}.`];
+
+  // The roof, when there is one: the plan's hours are priced with the panels, so
+  // the card says how much of the flexible energy they cover instead of leaving
+  // the reader to guess whether the figure above includes them.
+  if (pv) {
+    parts.push(
+      plan.planned.roofKwh >= 0.5
+        ? `Plan liczy panele w swoich godzinach: dach pokrywa ${kwhText(Math.round(plan.planned.roofKwh))} z ${kwhText(
+            Math.round(plan.planned.kwh),
+          )} cykli, więc tej części nie kupujesz.`
+        : 'Plan liczy panele w swoich godzinach, ale dach nie pokrywa w nich żadnego cyklu.',
+    );
+  }
 
   // The baseline every saving is measured against. Without a meter it is the
   // model's evening, which the copy names; with one it is the household's own
@@ -751,9 +864,18 @@ export function describePlanYear({
   const zone = rows.find((row) => row.option.group === 'G12w');
   if (zone !== undefined) offers.push(`na G12w ${worth(zone)}`);
   if (offers.length > 0) {
+    // The flat row is the one that cannot move on price alone, so it is worth
+    // naming — unless the household has a roof, which gives even one price a
+    // best hour and makes the old "nic" a lie.
+    const flat = rows.find((row) => row.option.group === 'G11' && row.option.indexEnergy === undefined);
+    const flatSaves = flat !== undefined && flat.saving >= 0.005;
     parts.push(
       `Każda taryfa ma własny plan: ${offers.join(', ')}` +
-        (current.option.group === 'G11' ? ', a na G11 nic — jedna strefa to jedna cena.' : '.'),
+        (current.option.group === 'G11'
+          ? flatSaves
+            ? `, a na G11 ${money(flat.saving)} — jedna strefa, więc tyle daje sam dach.`
+            : ', a na G11 nic — jedna strefa to jedna cena.'
+          : '.'),
     );
   }
 
@@ -762,7 +884,7 @@ export function describePlanYear({
   // two can disagree, and the reader is deciding on a switch, so the card says
   // both rather than letting the reader subtract a table.
   if (afterPlan !== null && afterPlan.length > 0) {
-    parts.push(describeAfterPlan({ afterPlan, current: current.option, pv }));
+    parts.push(describeAfterPlan({ afterPlan, current: current.option }));
   }
 
   if (plan.naive.capacityViolations > 0) {

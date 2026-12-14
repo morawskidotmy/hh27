@@ -82,7 +82,7 @@ const audit = auditFor({ answers, data, priceYear: prices, compass, operatorId: 
 const mine = audit.rows.map((row) => row.option);
 // The background the fuse is checked against: the model's, or the household's
 // own year with the cycles taken out at the hours the meter shows them.
-const { kwhPerSlot: background, hours } = backgroundYear({
+const { kwhPerSlot: background, surplus, hours } = backgroundYear({
   answers,
   timeline,
   measured: audit.measuredYear === null ? null : audit.measuredYear.kwhPerSlot,
@@ -91,11 +91,11 @@ const { kwhPerSlot: background, hours } = backgroundYear({
 // offer can do rather than the same plan read against a different bill. The
 // household's usual hours come with the background, so a metered plan is measured
 // against the year the meter measured rather than the model's evening.
-const { rows } = planYearForOptions({ answers, prices, options: mine, terms, timeline, phases, compass, fuseKw, background, naiveTimes: hours });
+const { rows } = planYearForOptions({ answers, prices, options: mine, terms, timeline, phases, compass, fuseKw, background, naiveTimes: hours, surplus });
 const current = rows.find((row) => row.option.group === audit.currentGroup && row.option.indexEnergy === undefined) ?? rows[0];
 const plan = current.plan;
 const objective = marginalPricesFor(current.option, terms, timeline, { index: prices.values, compass });
-const trade = planYearTradeoff({ answers, prices, carbon, timeline, fuseKw, objective, background, naiveTimes: hours });
+const trade = planYearTradeoff({ answers, prices, carbon, timeline, fuseKw, objective, background, naiveTimes: hours, surplus });
 const totalCycles = plan.loads.reduce((sum, load) => sum + load.cycles, 0);
 
 console.log(`Plan na rok ${localDateKey(timeline.startUtc).slice(0, 4)}, ceny PSE co kwadrans, ${plan.days} dni.`);
@@ -129,6 +129,12 @@ const violations = (arm) =>
 
 console.log(`\nBez planu: ${violations(plan.naive)}.`);
 console.log(`Z planem:  ${violations(plan.planned)}.`);
+if (plan.planned.roofKwh >= 0.5) {
+  console.log(
+    `Dach: produkcja z paneli pokrywa ${whole(plan.planned.roofKwh)} z ${whole(plan.planned.kwh)} kWh cykli ` +
+      'w godzinach planu — tych kilowatogodzin nie kupujesz.',
+  );
+}
 if (plan.infeasibleDays > 0) console.log(`Dni bez wykonalnego planu: ${plan.infeasibleDays}.`);
 
 // The second objective: the same cycles, counted in grams of the day's mix. The
@@ -174,7 +180,7 @@ if (afterPlan === null) {
   for (const row of afterPlan) {
     console.log(`${tariffName(row.option).padEnd(34)}${pln(row.before).padStart(11)} → ${pln(row.after).padStart(11)}`);
   }
-  console.log(`\n${describeAfterPlan({ afterPlan, current: current.option, pv: audit.profile.pvUsedKwh > 0 })}`);
+  console.log(`\n${describeAfterPlan({ afterPlan, current: current.option })}`);
 }
 
 if (trade.savedKg > 0.005) {

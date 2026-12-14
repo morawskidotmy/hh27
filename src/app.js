@@ -1560,7 +1560,7 @@ function refreshPlanYear() {
     // constrained by the house it measured — and its usual hours travel with the
     // array, so "bez planu" is the year the meter measured rather than the model's
     // evening.
-    const { kwhPerSlot: background, hours } = backgroundYear({
+    const { kwhPerSlot: background, surplus, hours } = backgroundYear({
       answers: state.answers,
       timeline: state.timeline,
       measured: state.audit?.measuredYear?.kwhPerSlot ?? null,
@@ -1575,6 +1575,7 @@ function refreshPlanYear() {
       compass: state.compass,
       background,
       naiveTimes: hours,
+      surplus,
     });
     const currentOption = state.audit.rows.find((row) => row.isCurrent)?.option;
     const current = rows.find((row) => row.option.id === currentOption?.id) ?? rows[0];
@@ -1596,6 +1597,7 @@ function refreshPlanYear() {
       objective: current.objective,
       background,
       naiveTimes: hours,
+      surplus,
     });
     state.planYear = { plan: current.plan, current, rows, trade, hours, after };
     state.planYearKey = key;

@@ -594,6 +594,11 @@ function buildProfile(answers, timeline) {
   const perSolarWeight = solarTotal > 0 ? (answers.pvKwp * BUDGET.pvYieldPerKwp) / solarTotal : 0;
 
   const kwhPerSlot = new Array(slots);
+  // What the roof produces beyond what this house draws, quarter-hour by
+  // quarter-hour. `kwhPerSlot` is the imported energy, so the surplus is the
+  // exported energy: production a household could have used and did not. The
+  // plan reads it as the free energy a cycle may move into (`plan-year.js`).
+  const pvSurplusKwh = new Float64Array(slots);
   const byMonth = new Array(12).fill(0);
   const byHour = new Array(24).fill(0);
   let consumptionKwh = 0;
@@ -617,6 +622,7 @@ function buildProfile(answers, timeline) {
     const imported = consumption - used;
 
     kwhPerSlot[i] = imported;
+    pvSurplusKwh[i] = produced - used;
     consumptionKwh += consumption;
     pvUsedKwh += used;
     pvExportedKwh += produced - used;
@@ -637,6 +643,7 @@ function buildProfile(answers, timeline) {
   return {
     answers,
     kwhPerSlot,
+    pvSurplusKwh,
     annualKwh: kwhPerSlot.reduce((sum, value) => sum + value, 0),
     consumptionKwh,
     pvUsedKwh,
