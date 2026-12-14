@@ -1,15 +1,16 @@
 import { CURRENT_GROUPS, auditFor, fairnessFor, tariffName } from './lib/audit.js';
 import { parseCarbonCsv } from './lib/carbon.js';
-import { kwh, money, num, zlPerMwh } from './lib/format.js';
+import { carbon, kwh, money, num, zlPerMwh } from './lib/format.js';
 import { parseLoadCsv } from './lib/load.js';
 import { FULL_YEAR_DAYS, MeterError, parseMeterCsv } from './lib/meter.js';
-import { billPlanYear, planYearFor } from './lib/plan-year.js';
+import { billPlanYear } from './lib/plan-year.js';
 import { DEFAULT_ANSWERS, QUESTIONS, profileYear } from './lib/profile.js';
 import { priceStats, slotLabel } from './lib/prices.js';
 import { scaleFor } from './lib/scale.js';
-import { APPLIANCES, NAIVE_TIMES, connectionKw, planDay, planFixed } from './lib/schedule.js';
+import { APPLIANCES, NAIVE_TIMES, connectionKw, planFixed } from './lib/schedule.js';
 import { parsePriceCsv } from './lib/series.js';
 import { resolveTariffs } from './lib/tariff.js';
+import { carbonShadowPrice, describeTradeoff, planTradeoff, planYearTradeoff } from './lib/tradeoff.js';
 import { localDateKey } from './lib/warsaw.js';
 
 /**
@@ -51,6 +52,8 @@ const state = {
   fairnessKey: null,
   planYear: null,
   planYearKey: null,
+  /** Where the złoty/CO₂ slider stands: 0 is money only, 1 is carbon first. */
+  carbonT: 0,
   day: null,
   prices: [],
   stats: null,
@@ -71,6 +74,10 @@ async function boot() {
     fetch('./src/data/prices-2025.csv').then((response) => response.text()),
     fetch('./src/data/day-2026-12-13.json').then((response) => response.json()),
   ]);
+
+  if (!Array.isArray(day.carbon) || day.carbon.length !== day.prices.length) {
+    throw new Error(`doba ${day.meta.day} nie ma emisji dla każdego kwadransa ceny`);
+  }
 
   state.data = tariffs;
   state.terms = resolveTariffs(tariffs).terms;
@@ -560,21 +567,48 @@ function renderFairness() {
 /* ---------------------------------------------------------------- day plan */
 
 function renderDay() {
-  el('day-source').textContent = `Cena energii co kwadrans, ${state.day.meta.day}. Źródło: ${state.day.meta.source}.`;
+  el('day-source').textContent = `Cena energii i emisja CO₂ co kwadrans, ${state.day.meta.day}. Źródło: ${state.day.meta.source}; emisja: energy-charts.info, CC BY 4.0.`;
 
   el('stats').innerHTML = renderDayStats();
+  renderCarbonSlider();
   renderAppliancePicker();
   renderPlan();
 }
 
 function renderDayStats() {
   const s = state.stats;
+  const co2 = state.day.carbon;
+  const clean = co2.indexOf(Math.min(...co2));
   return `
     <div class="stat"><span class="stat-label">Najtaniej</span><strong>${zlPerMwh(s.min)}</strong><span class="stat-note">o ${slotLabel(s.minSlot)}</span></div>
     <div class="stat"><span class="stat-label">Najdrożej</span><strong>${zlPerMwh(s.max)}</strong><span class="stat-note">o ${slotLabel(s.maxSlot)}</span></div>
     <div class="stat"><span class="stat-label">Średnio</span><strong>${zlPerMwh(s.mean)}</strong><span class="stat-note">z 96 kwadransów</span></div>
     <div class="stat stat-accent"><span class="stat-label">Szczyt / dołek</span><strong>${(s.max / s.min).toFixed(1)}×</strong><span class="stat-note">${zlPerMwh(s.min)} → ${zlPerMwh(s.max)}</span></div>
+    <div class="stat"><span class="stat-label">CO₂ z sieci</span><strong>${Math.round(Math.min(...co2))}–${Math.round(Math.max(...co2))}</strong><span class="stat-note">g/kWh, najczyściej o&nbsp;${slotLabel(clean)}</span></div>
   `;
+}
+
+function renderCarbonSlider() {
+  const slider = /** @type {HTMLInputElement} */ (el('carbon-slider'));
+  slider.value = String(Math.round(state.carbonT * 100));
+  setCarbonGoal();
+
+  slider.addEventListener('input', () => {
+    state.carbonT = Number(slider.value) / 100;
+    setCarbonGoal();
+    renderPlan();
+  });
+}
+
+function setCarbonGoal() {
+  const goal = state.carbonT === 0 ? 'najtaniej' : state.carbonT === 1 ? 'najczyściej' : 'złoty i CO₂';
+  const top = carbonShadowPrice(1, { prices: state.prices, carbon: state.day.carbon });
+  const price = state.carbonT * top;
+  el('carbon-goal').textContent = goal;
+  el('carbon-slider').setAttribute(
+    'aria-valuetext',
+    `${goal}: kilogram CO₂ wyceniony na ${num(Math.round(price * 100) / 100)} zł`,
+  );
 }
 
 function renderAppliancePicker() {
@@ -622,23 +656,41 @@ function baselineForDay(profile) {
 function renderPlan() {
   const appliances = activeAppliances();
   const prices = state.prices;
+  const carbonDay = state.day.carbon;
   const audit = state.audit;
   if (audit === null) return;
 
   const fuseKw = connectionKw(audit.answers);
   const baseline = baselineForDay(audit.profile);
-  const naive = planFixed(prices, NAIVE_TIMES, appliances, { baseline });
-  const planned = planDay(prices, appliances, { fuseKw, baseline });
+  const naive = planFixed(prices, NAIVE_TIMES, appliances, { baseline, carbon: carbonDay });
+
+  el('empty').hidden = appliances.length > 0;
+  if (appliances.length === 0) {
+    el('plan-card').hidden = true;
+    el('carbon-note').textContent = 'Wybierz urządzenie, żeby zobaczyć, co suwak może z nim zrobić.';
+    renderChart(naive, { placements: [] }, appliances);
+    return;
+  }
+
+  const trade = planTradeoff({
+    prices,
+    carbon: carbonDay,
+    appliances,
+    fuseKw,
+    baseline,
+    t: state.carbonT,
+  });
+  const planned = trade.plan;
   state.lastNaive = naive;
   state.lastPlanned = planned;
 
   renderChart(naive, planned, appliances);
+  el('carbon-note').textContent = describeTradeoff(trade);
 
   const why = audit.answers.car !== 'none' ? 'auto elektryczne wymaga 11 kW' : audit.answers.building === 'house' ? 'dom, 3×16 A' : 'mieszkanie, 1×25 A';
   el('fuse').textContent = `Przyłącze ${num(fuseKw)} kW (${why}). Tło domu w tej dobie: do ${num(Math.max(...baseline))} kW, średnia roku bez elastycznych obciążeń.`;
 
-  el('empty').hidden = appliances.length > 0;
-  el('plan-card').hidden = appliances.length === 0 || !planned.feasible;
+  el('plan-card').hidden = !planned.feasible;
 
   if (!planned.feasible) {
     el('plan-error').hidden = false;
@@ -662,6 +714,7 @@ function renderPlan() {
         <td>${slotLabel(p.startSlot)}–${slotLabel((p.startSlot + p.slots) % 96)}</td>
         <td class="col-energy">${kwh(p.kwh)}</td>
         <td>${money(p.cost)}</td>
+        <td class="col-co2">${carbon(p.carbonKg)}</td>
       </tr>`,
     )
     .join('');
@@ -669,6 +722,9 @@ function renderPlan() {
   const saving = naive.cost - planned.cost;
   const percent = naive.cost > 0 ? Math.round((saving / naive.cost) * 100) : 0;
   const overFuse = naive.peakKw > fuseKw + 1e-9;
+  const savedKg = naive.carbonKg - planned.carbonKg;
+  const carbonPercent = naive.carbonKg > 0 ? Math.round((savedKg / naive.carbonKg) * 100) : 0;
+
   el('summary').innerHTML = `
     <div class="summary-row">
       <div><span class="stat-label">Wieczorem, bez planu</span><strong>${money(naive.cost)}</strong></div>
@@ -676,10 +732,17 @@ function renderPlan() {
       <div><span class="stat-label">Z planem</span><strong>${money(planned.cost)}</strong></div>
       <div class="saving"><span class="stat-label">Tego dnia</span><strong>−${money(saving)}</strong><span class="stat-note">${percent}% mniej</span></div>
     </div>
+    <div class="summary-row summary-carbon">
+      <div><span class="stat-label">CO₂ wieczorem</span><strong>${carbon(naive.carbonKg)}</strong></div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div><span class="stat-label">CO₂ z planem</span><strong>${carbon(planned.carbonKg)}</strong></div>
+      <div class="saving"><span class="stat-label">Tego dnia</span><strong>−${carbon(savedKg)}</strong><span class="stat-note">${carbonPercent}% mniej</span></div>
+    </div>
     <p class="fineprint">
       Szczyt w tej dobie: bez planu ${num(naive.peakKw)} kW${overFuse ? ' — ponad przyłączem' : ''}, z planem
       ${num(planned.peakKw)} kW przy przyłączu ${num(fuseKw)} kW. Liczby dotyczą energii czynnej w cenie RCE,
-      więc pokazują sam efekt przesunięcia; opłaty sieciowe i stałe są w raporcie roku.
+      więc pokazują sam efekt przesunięcia; opłaty sieciowe i stałe są w raporcie roku. Emisja to szacunek
+      z miksem wytwórczym tej doby, nie marginalna elektrownia.
     </p>
   `;
 }
@@ -696,7 +759,16 @@ function refreshPlanYear() {
   el('plan-year').textContent = 'Liczę, ile plan jest wart w całym roku…';
   clearTimeout(planYearTimer);
   planYearTimer = setTimeout(() => {
-    const plan = planYearFor({ answers: state.answers, prices: state.priceYear, timeline: state.timeline });
+    // Both ends of the slider over the whole year: the money-first plan is the
+    // one every other card quotes, and the clean-first plan is what the sentence
+    // under the slider is measured against.
+    const trade = planYearTradeoff({
+      answers: state.answers,
+      prices: state.priceYear,
+      carbon: state.carbon,
+      timeline: state.timeline,
+    });
+    const plan = trade.cheapest;
     const rows = billPlanYear({
       plan,
       options: state.audit.rows.map((row) => row.option),
@@ -705,14 +777,14 @@ function refreshPlanYear() {
       phases: state.phases,
       index: state.priceYear.values,
     });
-    state.planYear = { plan, rows };
+    state.planYear = { plan, rows, trade };
     state.planYearKey = key;
     renderPlanYear();
   }, 60);
 }
 
 function renderPlanYear() {
-  const { plan, rows } = state.planYear;
+  const { plan, rows, trade } = state.planYear;
   const audit = state.audit;
 
   if (plan.loads.length === 0) {
@@ -747,6 +819,19 @@ function renderPlanYear() {
 
   if (plan.naive.capacityViolations > 0) {
     parts.push(`Bez planu przyłącze przekracza ${plan.naive.capacityViolations} kwadransów roku, z planem ani jednego.`);
+  }
+
+  // What the slider is worth over the year, in the same breath as what the plan
+  // is worth at all: the second number is small on purpose, because price and
+  // intensity point at the same hours.
+  if (trade.savedKg > 0.05) {
+    parts.push(
+      `Emisja elastycznych cykli spada z ${carbon(trade.cheapest.naive.carbonKg)} wieczorem do ${carbon(
+        trade.cheapest.planned.carbonKg,
+      )} przy najtańszym planie; przesunięcie go na najczystsze godziny oszczędza jeszcze ${carbon(
+        trade.savedKg,
+      )} i kosztuje ${money(trade.extraCost)} — cena i emisja wskazują prawie te same godziny.`,
+    );
   }
 
   el('plan-year').textContent = parts.join(' ');
@@ -889,12 +974,13 @@ function renderScale() {
 
 function renderChart(naive, planned, appliances) {
   const prices = state.prices;
+  const carbonSeries = state.day.carbon;
   const n = prices.length;
   // Draw at the container's real width so labels keep their size on phones
   // instead of shrinking with a fixed viewBox.
   const width = Math.max(320, Math.round(el('chart').clientWidth) || 960);
   const height = width < 560 ? 260 : 300;
-  const pad = { top: 18, right: 18, bottom: 30, left: width < 560 ? 44 : 58 };
+  const pad = { top: 18, right: width < 560 ? 38 : 52, bottom: 30, left: width < 560 ? 44 : 58 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
 
@@ -905,6 +991,26 @@ function renderChart(naive, planned, appliances) {
 
   const line = prices.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${y(p).toFixed(1)}`).join(' ');
   const area = `${line} L${x(n - 1).toFixed(1)},${y(lo).toFixed(1)} L${x(0).toFixed(1)},${y(lo).toFixed(1)} Z`;
+
+  // The carbon curve on its own axis, so a day whose price moves fourfold and
+  // whose intensity moves by a third is drawn as it is instead of as two lines
+  // that look unrelated. Five per cent of headroom keeps it off the frame.
+  let co2Min = Infinity;
+  let co2Max = -Infinity;
+  for (const value of carbonSeries) {
+    if (value < co2Min) co2Min = value;
+    if (value > co2Max) co2Max = value;
+  }
+  const margin = (co2Max - co2Min) * 0.05 || 1;
+  const co2Lo = co2Min - margin;
+  const co2Hi = co2Max + margin;
+  const yc = (v) => pad.top + plotH - ((v - co2Lo) / (co2Hi - co2Lo)) * plotH;
+  const carbonPath = carbonSeries.map((v, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${yc(v).toFixed(1)}`).join(' ');
+  const carbonLabels = [co2Max, co2Min]
+    .map(
+      (v) => `<text class="axis axis-carbon" x="${width - pad.right + 6}" y="${(yc(v) + 4).toFixed(1)}">${Math.round(v)}</text>`,
+    )
+    .join('');
 
   const band = (slot, slots, color, opacity) =>
     `<rect x="${x(slot).toFixed(1)}" y="${pad.top}" width="${((slots / (n - 1)) * plotW).toFixed(1)}" height="${plotH}"
@@ -927,8 +1033,10 @@ function renderChart(naive, planned, appliances) {
       <text class="axis" x="${pad.left - 8}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${Math.round(v)}</text></g>`,
   );
 
+  const label = `Cena energii i emisja CO₂ co kwadrans, ${state.day.meta.day}: cena na lewej osi, emisja na prawej`;
+
   el('chart').innerHTML = `
-    <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Cena energii co kwadrans, ${state.day.meta.day}">
+    <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${label}">
       <defs>
         <linearGradient id="fill" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.35" />
@@ -941,6 +1049,9 @@ function renderChart(naive, planned, appliances) {
       ${plannedBands}
       <path d="${area}" fill="url(#fill)" />
       <path d="${line}" class="price-line" />
+      <path d="${carbonPath}" class="carbon-line" />
+      ${carbonLabels}
+      <text class="axis axis-unit axis-carbon" x="${width - pad.right}" y="12" text-anchor="end">g CO₂/kWh</text>
       <text class="axis axis-unit" x="${pad.left}" y="12">zł/MWh</text>
     </svg>
     <div class="legend">
@@ -951,6 +1062,7 @@ function renderChart(naive, planned, appliances) {
             `<span><i class="swatch" style="background:${applianceColor(a.id)}33;border:1px solid ${applianceColor(a.id)}"></i>${a.name.toLowerCase()}</span>`,
         )
         .join('')}
+      <span><i class="swatch swatch-carbon"></i>emisja CO₂ (prawa oś)</span>
     </div>
   `;
 }

@@ -185,6 +185,55 @@ main {
   border: 1px solid rgba(248, 113, 113, 0.7);
 }
 
+.carbon-line {
+  fill: none;
+  stroke: #8fa2c9;
+  stroke-width: 1.6;
+  stroke-dasharray: 4 3;
+  stroke-linejoin: round;
+  opacity: 0.85;
+}
+
+.swatch-carbon {
+  background: transparent;
+  border: 1px dashed #8fa2c9;
+}
+
+.axis-carbon {
+  fill: #8fa2c9;
+}
+
+.slider-block {
+  margin: 14px 0 4px;
+  max-width: 560px;
+}
+
+.slider-field input[type='range'] {
+  width: 100%;
+  margin: 10px 0 0;
+  accent-color: var(--green);
+}
+
+.slider-field strong {
+  color: var(--text);
+}
+
+.summary-carbon {
+  margin-top: 10px;
+}
+
+.summary-carbon strong {
+  font-size: 1.05rem;
+}
+
+.summary-carbon .saving strong {
+  color: #7dd3fc;
+}
+
+.col-co2 {
+  white-space: nowrap;
+}
+
 .chips {
   display: flex;
   flex-wrap: wrap;

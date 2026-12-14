@@ -115,6 +115,14 @@
         <p class="fineprint" id="day-source"></p>
         <div id="stats" class="stats"></div>
         <div id="chart" class="chart"></div>
+        <div class="slider-block">
+          <label class="field slider-field" for="carbon-slider">
+            <span>Cel planu: <strong id="carbon-goal">najtaniej</strong></span>
+            <input id="carbon-slider" type="range" min="0" max="100" step="5" value="0" />
+          </label>
+          <div class="scale-ticks" aria-hidden="true"><span>złoty</span><span>CO₂</span></div>
+          <p class="fineprint" id="carbon-note"></p>
+        </div>
         <h3 class="subhead">Co chcesz przesunąć?</h3>
         <div id="appliances" class="chips"></div>
         <p id="empty" class="fineprint" hidden>Wybierz przynajmniej jedno urządzenie.</p>
@@ -127,7 +135,8 @@
                 <th scope="col">Urządzenie</th>
                 <th scope="col">Godziny</th>
                 <th scope="col" class="col-energy">Energia</th>
-                <th scope="col">Koszt energii</th>
+                <th scope="col">Koszt</th>
+                <th scope="col" class="col-co2">CO₂</th>
               </tr>
             </thead>
             <tbody id="plan"></tbody>
@@ -156,8 +165,9 @@
       <footer class="footer">
         <p>
           Wersja rozwojowa. Raport liczy taryfy regulowane i umowę z ceną dynamiczną na roku
-          2025 z PSE, plan dnia i roku pilnuje terminu i wspólnego bezpiecznika, a widok skali
-          dzieli ten plan przez prawdziwe krajowe zapotrzebowanie. Prognoza na jutro jest w planie.
+          2025 z PSE, plan dnia i roku pilnuje terminu i wspólnego bezpiecznika, suwak złoty/CO₂
+          wycenia kilogram emisji na tym samym planie, a widok skali dzieli ten plan przez
+          prawdziwe krajowe zapotrzebowanie. Prognoza na jutro jest w planie.
         </p>
         <p class="sources">
           Dane: PSE — ceny dnia następnego (RCE) i zapotrzebowanie KSE,
