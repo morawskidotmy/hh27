@@ -28,11 +28,12 @@ npm run dev     # http://localhost:5173
 ## Test it
 
 ```bash
-npm test        # node --test, 185 tests, a few seconds
+npm test        # node --test, 197 tests, a few seconds
 npm run audit   # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
 npm run plan    # a year of cycles placed under a deadline and the household's fuse
 npm run plan -- --building house --heating heatPump --hot-water heatPump --car ev
+npm run forecast  # the forecast's windows, searched on the real load year, and its error
 npm run audit -- --meter src/data/meter-sample.csv   # the same report off a meter export
 ```
 
@@ -64,8 +65,8 @@ prices that year under every tariff of the operator the household is on:
   current bill, the cheapest one, the difference and the metered year, then every tariff ranked
   with the zone split, then the CO₂ estimate with its method one tap away. The questions sit in
   a column beside it at 980 px and wider, so a changed answer moves a number that is already on
-  screen: 40 ms per answer, because `src/lib/calendar.js` answers the local calendar once per
-  timeline instead of once per slot;
+  screen: 67 ms per answer, because `src/lib/calendar.js` answers the local calendar once per
+  timeline instead of once per slot, and 14 ms of it is the background forecast the fuse needs;
 - **the dynamic contract, priced off the real year**: TAURON's cennik is RDN Fixing I plus
   8,42 gr/kWh netto, which is the seller's published 0,1097 zł/kWh brutto once excise and VAT
   are counted — a reconciliation the tests pin to the grosz. At unchanged habits it costs the
@@ -126,6 +127,17 @@ prices that year under every tariff of the operator the household is on:
   on an 11 kW connection — so the row names the car and prices the detour at 0,02 zł. The rows
   add up to the plan's saving to the grosz, and the alternative is chosen on the same objective
   the search minimised, so a slider that buys grams with grosze is described as exactly that;
+- **the forecast the fuse is checked against, with its error**: the plan adds its cycles to a
+  background, and that background used to be the year's mean day — a December Sunday checked
+  against a July average. `src/lib/forecast.js` forecasts it instead: the mean quarter-hour shape
+  of the last two weeks of the same day type (a workday, a Saturday, a Sunday or a holiday), times
+  a level from a line through the last week's deseasonalised totals. The flat of four's background
+  for 13 December is **8,31 kWh** with a 0,57 kW peak at 19:00; the heat-pump house's is 29,29 kWh.
+  The card prints the error the model was measured at next to a seasonal-naive baseline's — 0,4%
+  against 1,5% for the flat, 2,3% against 5,0% for the house — and says why the baseline wins most
+  days on a year that repeats weekly. The method is validated on the only real quarter-hour year in
+  the package, PSE's national demand: **3,1% against 4,6%** over 351 held-out days, winning 213.
+  `npm run forecast` prints the 3×3 grid the two windows were chosen from;
 - **the scale view**: the same plan repeated across the country, on the real national load curve.
   A hundred thousand flats of four take **203 MW** off the grid at 20:00, when the wash and the
   dishwasher overlap, against the **20 221 MW** the country draws at that time of day on average —
@@ -168,12 +180,12 @@ prices that year under every tariff of the operator the household is on:
   boundary is where the tariff says it is in Polish local time, and that the fast calendar
   agrees with the readable date functions on all 35 040 slots of 2025.
 
-It is a working calculator with two gaps left in the open: the plan runs on the published
-day-ahead curve, not on a forecast of tomorrow's; and the dynamic contract is priced on the
-household's current distribution group, because the G14dynamic zones come from a compass PSE
-publishes a day ahead and that history is not bundled. The forecast is next; `PLAN.md` is the
-order the rest happens in. The consumption year is no longer one of the gaps: a household can
-upload its own export and the report is priced on it.
+It is a working calculator with two gaps left in the open: the plan card still shows one bundled
+day (2026-12-13) rather than tomorrow's, so the household's side is a forecast and the price side
+is a fixed day; and the dynamic contract is priced on the household's current distribution group,
+because the G14dynamic zones come from a compass PSE publishes a day ahead and that history is not
+bundled. The consumption year is no longer one of the gaps: a household can upload its own export
+and the report is priced on it, and the day's background is a forecast rather than a mean day.
 
 ## Layout
 
@@ -187,6 +199,7 @@ src/lib/carbon.js     the fuel factors, the method, and one quarter-hour's inten
 src/lib/schedule.js   cycles, windows, the fuse, and an exact constrained search
 src/lib/tradeoff.js   the złoty/CO₂ shadow price, the slider, and the sentence under it
 src/lib/explain.js    why each appliance stands where the plan puts it, and what it beat
+src/lib/forecast.js   the background's shape, level and trend, scored against a naive baseline
 src/lib/plan-year.js  365 days of cycles at the usual times and at the planned ones
 src/lib/scale.js      the same plan in a thousand households, on the national load curve
 src/lib/profile.js    the eight questions, and a year of quarter-hours from them
@@ -201,6 +214,7 @@ src/data/             bundled datasets, with provenance in each file
 scripts/serve.mjs     static file server for development
 scripts/audit.mjs     the questionnaire as flags, the generated year, and every tariff's bill
 scripts/plan.mjs      the same household, a year of planning, and what it is worth
+scripts/fit-forecast.mjs  the forecast's two windows, searched on the real load year
 scripts/lib/          the PSE fetch, the dense year and the spot check, shared by both datasets;
                       the energy-charts mix, one year per request
 scripts/fetch-prices.mjs   rebuild a year of prices from PSE

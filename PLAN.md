@@ -3,9 +3,9 @@
 The backlog the loop executes, in order. One item per iteration unless an item is trivial.
 Every item ends with something checkable — a command, a number, or a rendered screen.
 
-**Next three:** the household forecast for tomorrow, with its error on held-out days · the
-design pass, one screen that reads on a 390 px phone · the five-minute demo recorded against
-the script in `CONCEPT.md`.
+**Next three:** the tomorrow view that uses the published day-ahead curve and says when it is a
+forecast · the design pass, one screen that reads on a 390 px phone · the five-minute demo
+recorded against the script in `CONCEPT.md`.
 
 ## Where the project is
 
@@ -20,19 +20,24 @@ curves — 96 quarter-hours of price and 96 of carbon intensity from the same da
 under the chart prices a kilogram of CO₂ from 0 to the ratio of the day's ranges, re-solving the
 plan as it moves. Under the plan, one card per appliance says why it stands where it stands: the
 price at 06:00 against 19:00, what the cycle costs at each, the start it beat, and — for the house
-with a car — the cheapest hour the fuse took away, naming the car standing in it. The whole of 2025
-is bundled three times, slot for slot on the same 35 040 quarter-hours: 239 kB of day-ahead prices,
-309 kB of national load and 242 kB of grid carbon intensity, each with a script that rebuilds it
-and a test that pins it. 185 tests pass with no install step, in a few seconds. The page is live at
-<https://morawskidotmy.github.io/hh27/>.
+with a car — the cheapest hour the fuse took away, naming the car standing in it. The fuse is
+checked against a **forecast of the house's own background** for the plan's day, fitted on the same
+season of the household's year: the flat of four is 8,31 kWh with a 0,57 kW peak at 19:00, the
+heat-pump house 29,29 kWh, and the card prints the model's error on 351 held-out days next to a
+seasonal-naive baseline's (0,4% against 1,5% for the flat; 3,1% against 4,6% for the same method on
+the real national load year). The whole of 2025 is bundled three times, slot for slot on the same
+35 040 quarter-hours: 239 kB of day-ahead prices, 309 kB of national load and 242 kB of grid carbon
+intensity, each with a script that rebuilds it and a test that pins it. 197 tests pass with no
+install step, in a few seconds. The page is live at <https://morawskidotmy.github.io/hh27/>.
 
 ```bash
-npm test              # 185 tests, node --test
+npm test              # 197 tests, node --test
 npm run dev           # http://localhost:5173
 npm run audit         # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
 npm run audit -- --meter src/data/meter-sample.csv   # the same report off a meter export
 npm run plan          # the same household, a year of cycles under a deadline and a fuse
+npm run forecast      # the forecast's windows, searched on the real load year, and its error
 npm run plan -- --building house --heating heatPump --hot-water heatPump --car ev
 npm run audit -- --kwh 6000 --phases three
 npm run verify:data   # re-fetch 9 days from PSE (4 price, 5 load), compare to the last decimal
@@ -80,7 +85,8 @@ of the year; the plan peaks at 10,56 kW and breaks nothing. On a flat tariff the
 exactly nothing, which is the point of a zone tariff and the reason the report shows both.
 
 **The report screen.** The page opens on the eight questions and the report side by side, so a
-changed answer moves a number that is already on screen: **40 ms** per answer in the browser.
+changed answer moves a number that is already on screen: **67 ms** per answer in the browser,
+14 ms of which is the background forecast the fuse is checked against.
 The headline, the ranked list and the *przy niezmienionym zużyciu* label all sit above the fold
 at 1100 px (headline at 316 px, label at 468 px, table at 769 px in a 900 px viewport). The flat
 of four reads **118,32 zł** a year cheaper on G12w than on its own G11, the same figure
@@ -188,11 +194,11 @@ they part.
 
 ## Phase 4 — the plan
 
-- [ ] Household forecast for tomorrow — a small model fitted offline on the bundled year, with its error reported on held-out days against a seasonal-naive baseline
+- [x] Household forecast for tomorrow — `src/lib/forecast.js` forecasts the house's background as `level × shape`: the mean quarter-hour share of the last two weeks of the same day type, and a least-squares line through the last week's deseasonalised totals. `npm run forecast` searched the grid (7/14/28 days of shape × 3/7/14 of level) on the **real national load year** — 3,1% daily error against the seasonal-naive baseline's 4,6%, winning 213 of 351 days — and the 3-day level window loses outright at 6,8%, while one week of shape ties with two and loses the tie because one Saturday is not a shape. On the households the plan quotes the model scores **0,4%** (flat of four) and **2,3%** (heat-pump house) against **1,5%** and **5,0%**, with the baseline winning 275 and 278 of 351 days because the generated year repeats weekly and the baseline only loses at month boundaries — the card prints both. `test/forecast.test.js` (12 tests) pins the arithmetic on a constant fortnight, a rising level and a level that doubles, proves the model never reads the day it forecasts, and pins the bundled numbers. The plan's fuse now uses the forecast for the plan's day: 8,31 kWh and a 0,57 kW peak at 19:00 for the flat, 29,29 kWh for the house, and the card says the background stays the model's even with a meter, because an export measures the wash too
 - [x] Constrained scheduler — `src/lib/schedule.js` places each cycle inside its window with a deadline and under the household's shared fuse, including the background the rest of the house draws; the search is exact and checked against a brute force over every combination on the bundled day at four fuse sizes; `test/plan-year.test.js` runs all 365 bundled days and asserts **zero deadline and zero capacity violations** for the flat of four and for the heat-pump house with a car, while the usual evening breaks that house's 11 kW connection in 6 quarter-hours; `npm run plan` prices the year at **205,07 zł** on the dynamic contract against the **288,20 zł** premium, and **979,01 zł** for the house on G12w
 - [x] The złoty/CO₂ slider — `src/lib/schedule.js` takes a `carbon` series and a `carbonPrice` (zł/kg) and minimises `price + carbonPrice × intensity` exactly, still reporting the money and the grams apart; `src/lib/tradeoff.js` maps a slider position to that price, so at 0 the plan follows złoty and at 1 a kilogram is worth as much as the whole price range over the whole carbon range. On the bundled day the plan does not move at any price, because the cheapest quarter-hour (00:00, 424,21 zł/MWh) is also the cleanest (617 g/kWh) — the sentence under the slider says there is nothing to sell. Over 2025 the far end is **6,3 kg for 4,92 zł** a year, and the money-first plan already captures **91%** of the carbon a plan can save (271,7 kg at the evening times, 203,7 planned, 197,4 at the far end); the two extremes differ on **344 of 365 days** at quarter-hour resolution (2025-01-01: cheapest 10:00 at −282,14 zł/MWh and 588,52 g, cleanest 19:30 at 50,36 zł/MWh and 449,14 g) and the plan still barely moves, which is the honest version of a trade-off this data does not have. `test/tradeoff.test.js` pins the hand-computed flip on a built series, the monotonicity over five stops of the year, both ends of the day and the year, and the copy in all three cases
 - [x] Explanation panel — `src/lib/explain.js` gives one row per placement on the day card, and every row carries a number a reader can check against the chart: the price at the chosen hour against the household's usual one (**463** against **1 323 zł/MWh** for the wash at 06:00 against 19:00), what the cycle costs at each (0,45 against 1,21 zł) and its grams (0,63 against 0,69 kg), the cheapest *other* feasible start it beat (06:15, **0,02 zł** dearer) or — when the connection is what moved it — the window's cheapest start, the appliance standing in it and the detour: the house with a car puts the wash at 06:15 because 06:00 would draw **11,75 kW** on an 11 kW connection with the car and the dishwasher already there, and the detour costs 0,02 zł. The rows sum to the plan's own saving to the grosz, the alternative is chosen on the same objective the search minimised so the slider's dearer-but-cleaner plans are described as such, and `test/explain.test.js` (9 tests) recomputes each named start from the prices and the fuse instead of trusting the module; checked by screenshot at 390 and 1100 px with and without the car, and the day table no longer scrolls sideways at 390 px
-- [ ] Tomorrow view uses the real published curve when it exists and says so when it is a forecast
+- [ ] Tomorrow view uses the real published curve when it exists and says so when it is a forecast — the day card still shows the bundled 2026-12-13, so the household's side is now a forecast and the price side is one fixed day; `npm run fetch:day -- --date <today>` refreshes the file, and the view should label which of the two is a forecast
 
 ## Phase 5 — the submission
 
@@ -205,6 +211,15 @@ they part.
 
 ## Open questions
 
+- The forecast's level is a straight line through the last week, so a cold snap is a week late in
+  the background the fuse sees. A weather term would need a bundled temperature series, and no
+  public keyless one at hourly resolution is in the package yet; the card's error is the honest
+  bound until then.
+- The forecast is fitted on the household's year, which for the generated households is the model
+  itself: the 0,4% the card prints is what a house that repeats weekly would score, not what a real
+  house would. The national-load number beside it (3,1%) is the reality check, and a meter export
+  is the fix — the card would then print the household's own error, except that the background
+  stays the model's (see below).
 - The bundled day ages. `src/data/day-2026-12-13.json` is a fixed date, so the plan card is a
   demonstration of a real day rather than tomorrow; `npm run fetch:day -- --date <today>` is the
   one command that refreshes it, and the forecast item is what would make "tomorrow" true.
