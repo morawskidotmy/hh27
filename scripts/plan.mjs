@@ -109,7 +109,7 @@ console.log(
 );
 if (targetKwh !== null) console.log('Uwaga: --kwh skaluje rachunek w audycie, ale plan liczy cykle z odpowiedzi.');
 const names = { washing: 'pralka', dishwasher: 'zmywarka', ev: 'auto' };
-const usual = Object.entries(hours)
+const usual = Object.entries(hours ?? {})
   .map(([id, at]) => `${names[id] ?? id} zwykle o ${at}`)
   .join(', ');
 console.log(
