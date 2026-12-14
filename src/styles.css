@@ -611,6 +611,12 @@ table.plan tbody th {
   color: var(--text);
 }
 
+/* Until the first audit there is nothing to pin, and an empty pill with a
+   border would flash at the top of the form. */
+.live-result:empty {
+  display: none;
+}
+
 @media (min-width: 980px) {
   .live-result {
     position: static;
