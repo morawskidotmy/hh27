@@ -127,6 +127,7 @@
         <div id="appliances" class="chips"></div>
         <p id="empty" class="fineprint" hidden>Wybierz przynajmniej jedno urządzenie.</p>
         <p id="fuse" class="fineprint"></p>
+        <div id="forecast" class="forecast" aria-live="polite"></div>
         <p id="plan-error" class="fineprint" hidden></p>
         <div id="plan-card">
           <table class="plan">
@@ -175,7 +176,8 @@
           Wersja rozwojowa. Raport liczy taryfy regulowane i umowę z ceną dynamiczną na roku
           2025 z PSE, plan dnia i roku pilnuje terminu i wspólnego bezpiecznika, suwak złoty/CO₂
           wycenia kilogram emisji na tym samym planie, a widok skali dzieli ten plan przez
-          prawdziwe krajowe zapotrzebowanie. Prognoza na jutro jest w planie.
+          prawdziwe krajowe zapotrzebowanie. Tło domu na dobę planu jest prognozą dopasowaną na
+          własnym roku domu, a jej błąd liczę na dniach, których model nie widział.
         </p>
         <p class="sources">
           Dane: PSE — ceny dnia następnego (RCE) i zapotrzebowanie KSE,

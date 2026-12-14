@@ -1,12 +1,14 @@
 import { CURRENT_GROUPS, auditFor, fairnessFor, tariffName } from './lib/audit.js';
+import { calendarFor } from './lib/calendar.js';
 import { parseCarbonCsv } from './lib/carbon.js';
 import { describeRow, explainDayPlan } from './lib/explain.js';
+import { backtest, dailyLoads, dayTypeOf, describeBacktest, describeForecast, forecastForDate } from './lib/forecast.js';
 import { carbon, kwh, money, num, zlPerMwh } from './lib/format.js';
 import { parseLoadCsv } from './lib/load.js';
 import { FULL_YEAR_DAYS, MeterError, parseMeterCsv } from './lib/meter.js';
 import { billPlanYear } from './lib/plan-year.js';
-import { DEFAULT_ANSWERS, QUESTIONS, profileYear } from './lib/profile.js';
-import { priceStats, slotLabel } from './lib/prices.js';
+import { DEFAULT_ANSWERS, QUESTIONS, profileFor, profileYear } from './lib/profile.js';
+import { SLOT_HOURS, priceStats, slotLabel } from './lib/prices.js';
 import { scaleFor } from './lib/scale.js';
 import { APPLIANCES, NAIVE_TIMES, connectionKw, planFixed } from './lib/schedule.js';
 import { parsePriceCsv } from './lib/series.js';
@@ -36,6 +38,16 @@ const APPLIANCE_COLORS = { washing: '#34d399', dishwasher: '#22d3ee', ev: '#a78b
 
 const applianceColor = (id) => APPLIANCE_COLORS[id] ?? '#34d399';
 
+/**
+ * Polish names the forecast's sentence needs: the day the plan shows, in the
+ * accusative ("na niedzielę 13 grudnia"), because it is a date, not a weekday.
+ */
+const WEEKDAY_NAMES = ['niedzielę', 'poniedziałek', 'wtorek', 'środę', 'czwartek', 'piątek', 'sobotę'];
+const MONTH_NAMES = [
+  'stycznia', 'lutego', 'marca', 'kwietnia', 'maja', 'czerwca',
+  'lipca', 'sierpnia', 'września', 'października', 'listopada', 'grudnia',
+];
+
 const state = {
   data: null,
   terms: null,
@@ -61,10 +73,15 @@ const state = {
   selected: new Set(['washing', 'dishwasher']),
   /** The household's own meter export, once one is read; null means the model. */
   meter: null,
+  /** The background forecast the plan's fuse is checked against, cached by answers. */
+  background: null,
+  /** The same forecast method on the real national load year, once it has loaded. */
+  loadForecast: null,
 };
 
 let fairnessTimer = null;
 let planYearTimer = null;
+let forecastTimer = null;
 
 const el = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
@@ -354,6 +371,7 @@ function update() {
   refreshFairness();
   refreshPlanYear();
   renderPlan();
+  renderForecast();
 }
 
 function renderReport(audit) {
@@ -636,22 +654,142 @@ function activeAppliances() {
 }
 
 /**
- * The household's draw in each quarter-hour of a day that the plan cannot move,
- * in kW: the average profile of the year with the flexible loads scaled out.
- *
- * The audit's `byHour` is the year's energy in that hour of the day, so dividing
- * by 365 gives a day's energy in that hour, which is its average power. The
- * flexible share is subtracted proportionally rather than hour by hour: this is
- * the background the fuse is checked against on a demo day, not a second model
- * of the house, and the interface says so.
- *
- * @param {ReturnType<typeof auditFor>['profile']} profile
- * @returns {number[]}
+ * The day the plan shows, as the forecast needs it: its month, its day, the
+ * shape a day like it belongs to, and the Polish date the card prints.
  */
-function baselineForDay(profile) {
-  const flexible = profile.byComponent.appliances + profile.byComponent.car;
-  const share = profile.annualKwh > 0 ? Math.max(0, 1 - flexible / profile.annualKwh) : 1;
-  return Array.from({ length: 96 }, (_, slot) => (profile.byHour[Math.floor(slot / 4)] / 365) * share);
+function planDay() {
+  const [year, month, day] = state.day.meta.day.split('-').map(Number);
+  const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  return {
+    month,
+    day,
+    type: dayTypeOf(weekday, weekday === 0 || weekday === 6),
+    label: `${WEEKDAY_NAMES[weekday]} ${day} ${MONTH_NAMES[month - 1]}`,
+    date: `${day} ${MONTH_NAMES[month - 1]} ${year}`,
+  };
+}
+
+/**
+ * The household's draw in each quarter-hour of the plan's day that it cannot
+ * move, forecast from its own year.
+ *
+ * The scheduler needs a background to add its cycles to, and until now it used
+ * the year's mean day — a December Sunday checked against a July average. The
+ * forecast is fitted on the background year (the answers with the appliances and
+ * the car taken out, which is the same year `planYearFor` plans on), on the
+ * fortnight of that year ending nearest the plan's date, so the level is the
+ * season of the day and not the year.
+ *
+ * It is built from the answers even when a meter is loaded, for the reason the
+ * year plan's fuse is: an export measures the appliances too, so adding the
+ * plan's cycles to it would count the wash twice. The card says so.
+ *
+ * @returns {{key: string, days: import('./lib/forecast.js').LoadDay[], forecast: ReturnType<typeof forecastForDate>, score: ReturnType<typeof backtest>|null}}
+ */
+function backgroundForDay() {
+  const key = JSON.stringify(state.answers);
+  if (state.background !== null && state.background.key === key) return state.background;
+
+  const profile = profileFor({ ...state.answers, appliances: [], car: 'none' }, state.timeline);
+  const days = dailyLoads(profile.kwhPerSlot, calendarFor(state.timeline));
+  state.background = {
+    key,
+    days,
+    forecast: forecastForDate(days, planDay()),
+    score: null,
+  };
+  return state.background;
+}
+
+/**
+ * The backtest, deferred: 351 fits cost about 27 ms, which is most of the budget
+ * a changed answer has, and the card paints its forecast without it.
+ */
+function refreshForecastScore() {
+  const background = backgroundForDay();
+  if (background.score !== null) return;
+  clearTimeout(forecastTimer);
+  forecastTimer = setTimeout(() => {
+    background.score = backtest(background.days);
+    // Only the sentence changes: re-rendering the card would close a `<details>`
+    // the reader may have opened in the meantime.
+    const node = el('forecast-error');
+    if (state.background === background && node !== null) node.textContent = describeBacktest(background.score, 'tła domu');
+  }, 60);
+}
+
+/**
+ * The forecast's shape as a row of bars. The evening peak is the point of a
+ * forecast, and 96 numbers in a sentence are not a shape.
+ *
+ * @param {number[]} kwhPerSlot
+ * @returns {string}
+ */
+function forecastSparkline(kwhPerSlot) {
+  const max = Math.max(...kwhPerSlot) || 1;
+  const bars = kwhPerSlot
+    .map((value, slot) => {
+      const height = Math.max(1, (value / max) * 34);
+      return `<rect x="${slot}" y="${(36 - height).toFixed(2)}" width="0.8" height="${height.toFixed(2)}" class="${
+        value === max ? 'bar-peak' : 'bar'
+      }" />`;
+    })
+    .join('');
+  return `<svg viewBox="0 0 96 36" preserveAspectRatio="none" focusable="false">${bars}</svg>
+    <div class="forecast-hours" aria-hidden="true"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>`;
+}
+
+/**
+ * The forecast card: the day's expected background, the peak the fuse has to
+ * carry, and the error the model was measured at — next to the baseline's, so a
+ * reader can see what the model is worth rather than take its word.
+ */
+function renderForecast() {
+  const { forecast, score } = backgroundForDay();
+  const day = planDay();
+  const national = state.loadForecast;
+  const measured = score === null ? '' : describeBacktest(score, 'tła domu');
+  refreshForecastScore();
+
+  const anchor = forecast.anchorDate;
+  const country =
+    national === null
+      ? ''
+      : ` Na prawdziwym zapotrzebowaniu kraju (PSE, 2025) ta sama metoda myli się o ${share(
+          national.model.mape,
+        )} dziennie, a naiwna o ${share(national.naive.mape)} — na ${national.days} dniach, wygrywając ${national.model.wins}.`;
+
+  el('forecast').innerHTML = `
+    <h3 class="subhead">Prognoza tła domu</h3>
+    <p class="forecast-line">
+      ${describeForecast(forecast, day.label)} Bez pralki, zmywarki i auta — to część doby, której plan nie przesuwa.
+    </p>
+    <div class="forecast-shape" aria-hidden="true">${forecastSparkline(forecast.kwhPerSlot)}</div>
+    <p class="fineprint" id="forecast-error">${measured || 'Liczę błąd modelu na odłożonych dniach…'}</p>
+    <details class="explain">
+      <summary>Skąd ta prognoza i jak bardzo można jej wierzyć?</summary>
+      <div>
+        <p>
+          Kształt doby to średnia z ostatnich dwóch tygodni tego samego typu dnia — dnia pracy, soboty,
+          niedzieli — a poziom to linia poprowadzona przez ostatni tydzień i przedłużona na dobę planu.
+          Model dopasowuję na tym samym sezonie roku 2025, tu na oknie kończącym się
+          ${anchor.day} ${MONTH_NAMES[anchor.month - 1]}: to jedyny rok w pakiecie, a prognoza na
+          ${day.date} potrzebuje grudnia, nie średniej roku.
+        </p>
+        <p>
+          Błąd liczę na odłożonych dniach: każdy dzień roku prognozuję tylko z dni przed nim i porównuję
+          z tym, co naprawdę zużył. Naiwna prognoza „tak jak tydzień temu” to ta sama doba tydzień wcześniej;
+          na domu, którego rok powtarza się co tydzień, jest w środku miesiąca dokładna, więc porównanie jest
+          uczciwe, a nie wygodne.${country}
+        </p>
+        <p>
+          Tło domu liczę z modelu także wtedy, gdy wgrasz eksport z licznika: licznik mierzy też pralkę,
+          zmywarkę i auto, więc doliczenie ich drugi raz do tła zawyżyłoby szczyt. Rachunek i taryfy
+          w raporcie roku liczy Twój licznik.
+        </p>
+      </div>
+    </details>
+  `;
 }
 
 function renderPlan() {
@@ -662,7 +800,10 @@ function renderPlan() {
   if (audit === null) return;
 
   const fuseKw = connectionKw(audit.answers);
-  const baseline = baselineForDay(audit.profile);
+  // The background the plan cannot move, in kW: the forecast for this day, not
+  // the year's mean day. `renderForecast` prints it and the error behind it.
+  const { forecast } = backgroundForDay();
+  const baseline = forecast.kwhPerSlot.map((value) => value / SLOT_HOURS);
   const naive = planFixed(prices, NAIVE_TIMES, appliances, { baseline, carbon: carbonDay });
 
   el('empty').hidden = appliances.length > 0;
@@ -689,7 +830,7 @@ function renderPlan() {
   el('carbon-note').textContent = describeTradeoff(trade);
 
   const why = audit.answers.car !== 'none' ? 'auto elektryczne wymaga 11 kW' : audit.answers.building === 'house' ? 'dom, 3×16 A' : 'mieszkanie, 1×25 A';
-  el('fuse').textContent = `Przyłącze ${num(fuseKw)} kW (${why}). Tło domu w tej dobie: do ${num(Math.max(...baseline))} kW, średnia roku bez elastycznych obciążeń.`;
+  el('fuse').textContent = `Przyłącze ${num(fuseKw)} kW (${why}). Cykle planuję razem z prognozowanym tłem domu pod tabelą.`;
 
   el('plan-card').hidden = !planned.feasible;
 
@@ -929,7 +1070,12 @@ async function loadNationalLoad() {
       return response.text();
     });
     state.load = parseLoadCsv(text);
+    // The same forecast method, on the only real quarter-hour year in the
+    // package: the household card prints this error beside its own, because a
+    // generated house is easier to forecast than a real one.
+    state.loadForecast = backtest(dailyLoads(state.load.values, calendarFor(state.timeline)));
     renderScale();
+    renderForecast();
   } catch (error) {
     el('scale-note').textContent = `Nie udało się wczytać krajowego zapotrzebowania: ${error.message}.`;
   }

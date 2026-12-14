@@ -754,6 +754,52 @@ table.tariffs tr.row-current {
   color: #cfd8f7;
 }
 
+/* The forecast the fuse is checked against: one sentence, its shape, and the
+   error it was measured at. The bars are drawn in the page's own palette, with
+   the peak picked out, because the evening peak is the whole reason a forecast
+   is on this card at all. */
+.forecast {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(36, 48, 82, 0.7);
+}
+
+.forecast .subhead {
+  margin-top: 0;
+  margin-bottom: 6px;
+}
+
+.forecast-line {
+  margin: 0 0 10px;
+  font-size: 0.9rem;
+  color: #d5dcf5;
+}
+
+.forecast-shape svg {
+  display: block;
+  width: 100%;
+  height: 56px;
+}
+
+.forecast-shape .bar {
+  fill: #60a5fa;
+  fill-opacity: 0.3;
+}
+
+.forecast-shape .bar-peak {
+  fill: #60a5fa;
+  fill-opacity: 0.95;
+}
+
+.forecast-hours {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 3px;
+  font-size: 0.7rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 #day-source {
   margin-top: -6px;
 }
