@@ -111,7 +111,8 @@ datasets. It maps which approaches suit which level of granularity and data qual
 **What it becomes here.** The upgrade path from "answer eight questions" to "upload your
 meter export and we find your appliances". Out of scope for the six weeks, but recorded
 because it changes the product's onboarding from a guess to a measurement, and it is the
-obvious answer when a jury asks how the profile could be real.
+obvious answer when a jury asks how the profile could be real. Five years old, and still
+the review to cite for what disaggregation can and cannot do on a single meter.
 
 ---
 
