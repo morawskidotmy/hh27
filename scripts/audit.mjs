@@ -2,44 +2,30 @@
 /**
  * What one household pays in a year under every tariff we bundle.
  *
- * This is the audit engine with the smallest possible input: a stated household
- * shape rather than a questionnaire (that arrives in phase 2 of `PLAN.md`). It
- * exists so the numbers in `src/data/tariffs.json` and `src/lib/tariff.js` can
- * be looked at and checked against the published annual bills in
- * `docs/research/DATA.md`, before a screen is built on top of them.
+ * This is the audit engine with the smallest possible input: the eight answers
+ * from the questionnaire, turned into a year of quarter-hours by
+ * `src/lib/profile.js`, and then billed under every tariff in
+ * `src/data/tariffs.json`. It exists so the whole chain — answers, profile,
+ * zones, prices, bill — can be looked at and checked from a terminal before a
+ * screen is built on top of it, and so the numbers in `docs/research/DATA.md`
+ * §4 stay reproducible.
  *
- *   node scripts/audit.mjs                 # 2 000 kWh, single-phase
- *   node scripts/audit.mjs --kwh 6000      # the house with a heat pump
- *   node scripts/audit.mjs --phases three  # three-phase installation
+ *   node scripts/audit.mjs
+ *   node scripts/audit.mjs --people 4 --building house --heating heatPump --hot-water heatPump --car ev --pv 6
+ *   node scripts/audit.mjs --kwh 6000            # the same shape, scaled to 6 000 kWh
+ *   node scripts/audit.mjs --phases three        # a three-phase installation
  *
- * The shape is two 24-hour weight tables, one for a working day and one for a
- * weekend: the evening peak and the overnight trough of a family of four with
- * no heat pump. The weights are a stated assumption, not a measurement.
+ * Every figure is "at unchanged consumption": the household keeps the habits
+ * the profile describes, so a zone tariff is only cheaper if those habits
+ * happen to fall in its cheap hours. Moving the load is the next step, not this
+ * one, and the report screen says so.
  */
 
 import { readFile } from 'node:fs/promises';
 
+import { DEFAULT_ANSWERS, describeAnswers, normalizeAnswers, profileFor, profileYear } from '../src/lib/profile.js';
 import { billFor, resolveTariffs } from '../src/lib/tariff.js';
-import { isNonWorkingDay } from '../src/lib/holidays.js';
-import { localClock, localDateKey, utcFromLocal } from '../src/lib/warsaw.js';
-
-const STEP_MINUTES = 15;
-const MINUTE = 60_000;
-
-/** The year whose weekdays and holidays the profile is shaped on. */
-const PROFILE_YEAR = 2025;
-
-/** Relative load by local hour, working day. */
-const WORKDAY = [
-  0.45, 0.35, 0.32, 0.32, 0.38, 0.55, 0.95, 1.3, 1.05, 0.85, 0.8, 0.85, 0.95, 0.9, 0.85, 0.9,
-  1.05, 1.35, 1.6, 1.75, 1.65, 1.4, 1.0, 0.65,
-];
-
-/** Relative load by local hour, Saturday, Sunday or a statutory holiday. */
-const WEEKEND = [
-  0.5, 0.4, 0.35, 0.33, 0.36, 0.45, 0.65, 0.85, 1.05, 1.2, 1.3, 1.35, 1.4, 1.35, 1.25, 1.15,
-  1.15, 1.25, 1.45, 1.6, 1.55, 1.35, 1.0, 0.7,
-];
+import { localDateKey } from '../src/lib/warsaw.js';
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => {
@@ -47,69 +33,86 @@ const flag = (name, fallback) => {
   return at === -1 ? fallback : args[at + 1];
 };
 
-const annualKwh = Number(flag('kwh', '2000'));
 const phases = flag('phases', 'single');
-if (!Number.isFinite(annualKwh) || annualKwh <= 0) {
-  console.error('--kwh needs a positive number');
-  process.exit(1);
-}
 if (phases !== 'single' && phases !== 'three') {
   console.error('--phases needs "single" or "three"');
   process.exit(1);
 }
 const phaseKey = phases === 'three' ? 'threePhase' : 'singlePhase';
 
-/** The bundled profile year, quarter-hour by quarter-hour. */
-const slots = 365 * 96;
-const timeline = { startUtc: utcFromLocal(`${PROFILE_YEAR}-01-01`), stepMinutes: STEP_MINUTES };
+const appliances = flag('appliances', null);
+const answers = normalizeAnswers({
+  people: Number(flag('people', DEFAULT_ANSWERS.people)),
+  building: flag('building', DEFAULT_ANSWERS.building),
+  heating: flag('heating', DEFAULT_ANSWERS.heating),
+  hotWater: flag('hot-water', DEFAULT_ANSWERS.hotWater),
+  cooking: flag('cooking', DEFAULT_ANSWERS.cooking),
+  appliances: appliances === null ? DEFAULT_ANSWERS.appliances : appliances.split(',').map((id) => id.trim()).filter(Boolean),
+  car: flag('car', DEFAULT_ANSWERS.car),
+  pvKwp: Number(flag('pv', DEFAULT_ANSWERS.pvKwp)),
+});
 
-/**
- * A year of consumption with the stated shape, scaled to `totalKwh`.
- * @param {number} totalKwh
- * @returns {number[]}
- */
-function shapeProfile(totalKwh) {
-  const kwh = new Array(slots);
-  let weightSum = 0;
+/** The operator whose tariffs are the household's real choice; the default is TAURON. */
+const operator = flag('operator', 'tauron');
 
-  for (let i = 0; i < slots; i++) {
-    const instant = timeline.startUtc + i * STEP_MINUTES * MINUTE;
-    const hour = Number(localClock(instant).slice(0, 2));
-    const weight = isNonWorkingDay(localDateKey(instant)) ? WEEKEND[hour] : WORKDAY[hour];
-    kwh[i] = weight;
-    weightSum += weight;
-  }
-
-  const scale = totalKwh / weightSum;
-  return kwh.map((weight) => weight * scale);
+const scale = flag('kwh', null);
+const targetKwh = scale === null ? null : Number(scale);
+if (targetKwh !== null && (!Number.isFinite(targetKwh) || targetKwh <= 0)) {
+  console.error('--kwh needs a positive number');
+  process.exit(1);
 }
 
 /** Polish number with two decimals and a normal space as the separator. */
-const plnFormat = new Intl.NumberFormat('pl-PL', {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
+const plnFormat = new Intl.NumberFormat('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const pln = (value) => plnFormat.format(value).replace(/\u00a0/g, ' ');
 const cell = (value, width) => pln(value).padStart(width);
+const whole = (value) => new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 0 }).format(value).replace(/\u00a0/g, ' ');
 
 const data = JSON.parse(await readFile(new URL('../src/data/tariffs.json', import.meta.url), 'utf8'));
+if (data.operators[operator] === undefined) {
+  console.error(`--operator needs one of: ${Object.keys(data.operators).join(', ')}`);
+  process.exit(1);
+}
+
 const { options, terms } = resolveTariffs(data);
 
-const profile = shapeProfile(annualKwh);
+const timeline = profileYear();
+const profile = profileFor(answers, timeline);
+
+/** The metered year, scaled to `--kwh` when the caller asks for a fixed total. */
+let kwhPerSlot = profile.kwhPerSlot;
+if (targetKwh !== null) {
+  const factor = targetKwh / profile.annualKwh;
+  kwhPerSlot = kwhPerSlot.map((value) => value * factor);
+}
+const annualKwh = kwhPerSlot.reduce((sum, value) => sum + value, 0);
+
 const rows = options
-  .map((option) => ({ option, bill: billFor(profile, timeline, option, terms, { phases: phaseKey }) }))
+  .map((option) => ({ option, bill: billFor(kwhPerSlot, timeline, option, terms, { phases: phaseKey }) }))
   .sort((a, b) => a.bill.gross - b.bill.gross);
 
 const cheapest = rows[0];
 const dearest = rows[rows.length - 1];
 
+const months = ['styczeń', 'luty', 'marzec', 'kwiecień', 'maj', 'czerwiec', 'lipiec', 'sierpień', 'wrzesień', 'październik', 'listopad', 'grudzień'];
+
 console.log(
   `Taryfy ${data.validFrom.slice(0, 4)}, grupy G, instalacja ${phases === 'three' ? 'trójfazowa' : 'jednofazowa'}.`,
 );
+console.log(describeAnswers(answers));
+
+const deviation = annualKwh / profile.referenceKwh - 1;
 console.log(
-  `Profil: ${annualKwh} kWh w ${PROFILE_YEAR}, kształt wieczorny (stały założony, nie pomiar).`,
+  `Zużycie: ${whole(annualKwh)} kWh z licznika` +
+    (profile.pvUsedKwh > 0 ? ` (${whole(profile.consumptionKwh)} kWh zużycia, ${whole(profile.pvUsedKwh)} kWh z paneli)` : '') +
+    (targetKwh !== null ? ' — profil przeskalowany' : '') +
+    `. Typowo dla tej wielkości domu: ${whole(profile.referenceKwh)} kWh (${deviation >= 0 ? '+' : '−'}${Math.abs(deviation * 100).toFixed(0)}%).`,
 );
-console.log('Wszystko brutto, z VAT i akcyzą. Kolejność: od najtańszej taryfy.\n');
+console.log(
+  `Szczyt doby o ${String(profile.peakHour).padStart(2, '0')}:00; zima/lato ${profile.winterSummerRatio.toFixed(1)}×. ` +
+    `Profil: ${whole(timeline.slots)} kwadransów roku ${localDateKey(timeline.startUtc).slice(0, 4)}.`,
+);
+console.log('Wszystko brutto, z VAT i akcyzą, przy niezmienionym zużyciu. Kolejność: od najtańszej taryfy.\n');
 
 const header = ['Taryfa', 'Energia', 'Sieć', 'Opłaty', 'Stałe', 'Brutto', 'kWh w strefach'];
 console.log(
@@ -134,26 +137,47 @@ for (const { option, bill } of rows) {
   );
 }
 
+// The number the household can act on: it cannot change operator, so the
+// comparison that matters is between the groups of the one it is on.
+const mine = rows.filter((row) => row.option.operatorName === data.operators[operator]?.name);
+const today = mine.find((row) => row.option.group === 'G11');
+const best = mine[0];
+if (today !== undefined && best !== undefined) {
+  const gap = today.bill.gross - best.bill.gross;
+  console.log(
+    `\nW ${data.operators[operator].name.split(' ')[0]}: dziś G11 — ${pln(today.bill.gross)} zł, ` +
+      `najtaniej ${best.option.group}${best.option.groupName ? ` ${best.option.groupName}` : ''} — ${pln(best.bill.gross)} zł. ` +
+      `Różnica ${pln(gap)} zł/rok przy niezmienionym zużyciu.`,
+  );
+}
+
 const gap = dearest.bill.gross - cheapest.bill.gross;
 console.log(
-  `\nNajtaniej: ${cheapest.option.sellerName} ${cheapest.option.group} — ${pln(cheapest.bill.gross)} zł/rok. ` +
-    `Najdrożej: ${dearest.option.sellerName} ${dearest.option.group} — ${pln(dearest.bill.gross)} zł. ` +
-    `Różnica ${pln(gap)} zł przy niezmienionym zużyciu.`,
+  `\nWszystkie taryfy: najtaniej ${cheapest.option.sellerName} ${cheapest.option.group} — ${pln(cheapest.bill.gross)} zł/rok, ` +
+    `najdrożej ${dearest.option.sellerName} ${dearest.option.group} — ${pln(dearest.bill.gross)} zł. ` +
+    `Różnica ${pln(gap)} zł, ale operatora nie da się wybrać — patrz linia wyżej.`,
 );
 
 // The check a reader can make by hand: a one-zone tariff has no shape in it, so
 // any 1 800 kWh year gives the same bill whichever profile produced it.
-// `docs/research/DATA.md` §4 lists the published annual bills to compare with,
-// three of which are the four figures below.
-const check = shapeProfile(1800);
+// `docs/research/DATA.md` §4 lists the published annual bills to compare with.
+const check = profileFor({ ...answers, pvKwp: 0, car: 'none', heating: 'district', hotWater: 'district' }, timeline);
+const checkFactor = 1800 / check.consumptionKwh;
+const checkSlots = check.kwhPerSlot.map((value) => value * checkFactor);
 console.log('\nKontrola: 1 800 kWh, bez abonamentu (publikowane w docs/research/DATA.md §4)');
 for (const entry of options.filter((candidate) => candidate.group === 'G11')) {
   for (const [key, label] of [
     ['singlePhase', '1-faz'],
     ['threePhase', '3-faz'],
   ]) {
-    const bill = billFor(check, timeline, entry, terms, { phases: key });
+    const bill = billFor(checkSlots, timeline, entry, terms, { phases: key });
     const figure = bill.gross - bill.subscription * (1 + terms.vat);
     console.log(`  ${entry.sellerName.padEnd(16)} ${entry.group}  ${label}  ${pln(figure).padStart(9)} zł`);
   }
 }
+
+// The monthly shape, because a winter-heavy household is the one a two-zone
+// tariff rewards differently from a flat of four.
+console.log('\nZużycie w miesiącach (kWh, z licznika):');
+const monthly = profile.byMonth.map((value) => value * (annualKwh / profile.annualKwh));
+console.log(months.map((month, i) => `${month.slice(0, 3)} ${whole(monthly[i])}`).join('  '));
