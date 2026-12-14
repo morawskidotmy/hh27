@@ -1174,3 +1174,63 @@ tariff whose classes are missing (a request that fails while the price arrives) 
 exchange price and says so, which keeps the page working offline; the bundled day does not have that
 hole because `scripts/fetch-day.mjs` now refuses to write a day without its classes. `npm run
 tomorrow -- --tariff <id>` prices any of the five offers, so a card and a terminal can be compared.
+
+## 2026-12-14 — The report leads with the figure, not with the sentence
+
+**Decision.** `sentenceFor` in `src/lib/audit.js` returns the headline sentence as before and also
+splits it into `verdict: {label, amount, caption, saving}`; the page prints the three parts instead
+of the sentence, so `160,05 zł` is the largest type on the page and the words sit under it. The
+sentence itself stays whole for `npm run audit` and for the tests. The difference stat card is gone
+— the verdict is that number — and the CO₂ kilograms take its place; when the household is already
+on the cheapest offer the second card names the next offer instead of repeating the same bill.
+
+**Why.** The report existed to say one thing and printed it as a six-line bold paragraph on a phone,
+with the figure somewhere inside it. A reader scanning a calculator looks for a number first; every
+figure in the card was already derived from `audit.saving`, so nothing new is computed, only
+arranged. Splitting it in the audit rather than in `app.js` keeps the terminal and the screen from
+ever disagreeing about what the saving is, and the four cards then carry four different facts
+(today's bill, the best offer's bill, the year's energy, its emissions) instead of three readings of
+the same difference.
+
+**Rejected.** *Bolding the figure inside the sentence* — a number can be emphasised inside a
+paragraph, but it stays a paragraph: six lines of 1.75rem text is not a hierarchy. *A giant number
+with no sentence* — the caption has to name both tariffs, or the reader has to look up which offer
+the figure belongs to, and `Oszczędzasz w roku` alone does not say against what. *Dropping the
+sentence from the audit* — the terminal prints one line, and a test that pins the documented saving
+reads better as a sentence than as three fields. *Keeping the difference card and dropping the CO₂
+one* — the difference would then appear twice on screen and the emissions not at all.
+
+**Cost.** Two consumers of one field: the page reads `verdict`, the CLI reads `headline`, and both
+are produced by the same function so they cannot drift. The figure is green only when it is money
+kept; the "already cheapest" state is not green, because a bill is not a saving. The CO₂ stat is
+labelled `szacunek na rok` and its method moved into a `<details>` whose summary no longer repeats
+the kilograms.
+
+## 2026-12-14 — A phone gets a stacked tariff table and an opaque pinned strip
+
+**Decision.** Below 640 px `table.tariffs` stops being a table: each row is a two-column grid with
+the tariff name on its own line and `rok`/`różnica` over their figures, with `role="table"`,
+`rowgroup`, `row`, `rowheader` and `cell` written into the markup so the structure survives the
+display change. The `#live-result` strip is opaque, two lines tall and pinned at `top: 0`.
+
+**Why.** Four columns on a 390 px screen squeezed `Ceny Dynamiczne · sieć G14dynamic` into four
+lines and left `3 176,39 zł` and `−160,05 zł` jammed against the right edge, and the table computed
+its columns from the cells' min-content, so no amount of padding fixed it. The strip was
+`rgba(19, 26, 48, 0.97)` and three lines tall: a sticky element covers what it passes over, so the
+heating options were visible *through* the strip and a whole question sat behind it while the reader
+was answering the one above.
+
+**Rejected.** *Hiding the bill column on a phone* — the absolute figure is what people quote and what
+the difference is derived from; a table of differences alone cannot be checked. *`::before` labels
+instead of markup* — CSS content is not reliably announced, and the cell has to read `rok 3 176,39
+zł` to a screen reader once the header row is gone. *Leaving the table as a table and letting the
+name wrap* — it worked, in the sense that nothing overflowed, and it read as a wall of four-line
+names. *Making the strip non-sticky* — the whole reason it exists is that on a phone the report sits
+above the form, so a changed answer would move a figure nobody can see.
+
+**Cost.** A `display: block` table is not a table to assistive technology, which is why the roles
+are explicit; the accessibility tree was read at 390 and 1100 px to prove the rows and cells still
+appear, and the column headers still announce at desktop width. The phone row is three lines
+instead of one, so the table is not shorter than before — it is legible, which is the point. The
+`thead` is hidden below 640 px, so a reader who resizes across the breakpoint sees the header
+disappear and the labels appear in the cells.

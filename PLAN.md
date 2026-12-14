@@ -3,11 +3,11 @@
 The backlog the loop executes, in order. One item per iteration unless an item is trivial.
 Every item ends with something checkable — a command, a number, or a rendered screen.
 
-**Next three:** the design pass the note under *Open questions* asks for — visual hierarchy, clarity
-and ease of use, verified on a phone and a desktop — because a demo of a page that needs it records
-the wrong thing · the five-minute demo recorded against the script in `CONCEPT.md`, with the numbers
+**Next three:** the five-minute demo recorded against the script in `CONCEPT.md`, with the numbers
 the page now shows · the submission form text committed in the repository (description, repository
-link, app address, the ten-minute install note) and the rules read once more against it.
+link, app address, the ten-minute install note) and the rules read once more against it · the
+fairness panel, the last wall of prose on the report card: six boxes of two to three lines where a
+phone could show one line per tariff.
 
 ## Where the project is
 
@@ -148,13 +148,26 @@ exactly nothing, which is the point of a zone tariff and the reason the report s
 **The report screen.** On a wide screen the eight questions and the report sit side by side, so a
 changed answer moves a number that is already on screen: **67 ms** per answer in the browser,
 14 ms of which is the background forecast the fuse is checked against. On a phone the report comes
-first and the questions after it, because the number is the product: the report card is 316 px down
-instead of 1 998 px, and the form carries a strip with the cheapest tariff and what the switch is
-worth, pinned to its top so an answer changed at the bottom still moves a visible figure. Under the
-headline sits the house the number describes — `4 osoby · mieszkanie · ciepło systemowe · płyta
-elektryczna · pralka i zmywarka` — and the strip is the page's polite live region at both widths.
-The headline, the ranked list and the *przy niezmienionym zużyciu* label all sit above the fold
-at 1100 px (headline at 316 px, label at 468 px, table at 769 px in a 900 px viewport). The flat
+first and the questions after it, because the number is the product: the report card is 299 px down
+instead of 1 998 px. The report opens with the figure and nothing else: a small label says what it
+is (`Oszczędzasz w roku`), the number is the largest type on the page — **48 px at 1100 px, 35 px at
+390** — one caption names the two tariffs, and the assumption chip follows it. It used to open with
+the same sentence as one paragraph, six lines on a phone, with the figure inside it. Under the
+figure sit four cards: today's bill, the best offer's bill, the year's kilowatt-hours and its CO₂
+(and when the household is already on the cheapest offer the second card names the next one and what
+it would add, instead of printing the same bill twice). The form carries a strip with the saving and
+the tariff, pinned to its top so an answer changed at the bottom still moves a visible figure: it is
+opaque and two lines (**56 px**), because a sticky element covers what it passes over and the
+translucent three-line strip it replaced hid a whole question — the heating options were legible
+through it. The tariff table stacks below 640 px: each row is the name on one line, then `rok` and
+`różnica` over their figures, because four columns on a phone squeezed `Ceny Dynamiczne · sieć
+G14dynamic` into four lines and left the numbers at the right edge; the table keeps its
+`table`/`row`/`rowheader` roles through the display change, and its accessibility tree was read at
+390 and 1100 px to prove it. Under the figure sits the house the number describes — `4 osoby ·
+mieszkanie · ciepło systemowe · płyta elektryczna · pralka i zmywarka` — and the strip is the page's
+polite live region at both widths.
+The figure, the ranked list and the *przy niezmienionym zużyciu* label all sit above the fold
+at 1100 px (figure at 336 px, label at 446 px, table at 784 px in a 900 px viewport). The flat
 of four reads **118,32 zł** a year cheaper on G12w than on its own G11, the same figure
 `npm run audit` prints, because both call `src/lib/audit.js`. Under the list sits the fairness
 view: the three tariffs priced for eight representative households, so a recommendation carries
@@ -279,6 +292,7 @@ they part.
 ## Phase 5 — the submission
 
 - [x] Design pass — the report comes first on a phone and the questions after it (DOM order, with `grid-template-areas` at 980 px keeping the wide layout), because at 390 px the number the product exists for began **1 998 px** down and now begins at **316 px**; the form carries `#live-result`, a strip with the cheapest tariff and what the switch is worth, pinned to the top of its card below 980 px and clipped to a pixel above it, so the same figure is the page's polite live region at both widths; the report prints the house it describes (`describeHousehold`: `4 osoby · mieszkanie · ciepło systemowe · płyta elektryczna · pralka i zmywarka`); the tariff table keeps every column down to 320 px (badge under the name and figures a size smaller below 360 px, where the document now measures **320 of 320** instead of scrolling 37 px sideways); keyboard focus is a 2 px amber ring on the chip pill rather than on the 13 px radio inside it; the day switch is a 44 px pill instead of a 22 px phrase; the day's prices set their unit smaller so `1 840 zł/MWh` stays on one line, and the peak-to-trough ratio prints `3,7×` with a Polish comma; the fairness panel no longer re-writes identical markup on every answer change, so the live region does not announce it twice. Checked by screenshot at 320, 390, 980 and 1100 px in the live-day, sample-day and empty states, with no console errors and no sideways scroll; `npm test` 218 tests
+- [x] Design pass, the number first — the report led with the headline sentence and the figure sat inside it, six lines of bold on a phone; `audit.verdict` now splits that sentence into `label`/`amount`/`caption` (the sentence itself stays whole for `npm run audit`), and the page stacks them, so **160,05 zł** is the largest type on the page at **48 px** (1100) and **35 px** (390) with `na umowie z ceną dynamiczną (sieć G14dynamic) zamiast G11` under it. The difference card went away — the verdict is that number — and the CO₂ kilograms took its place, so the card reads today's bill, the best offer's bill, the year's kWh and its emissions; a household already on the cheapest offer sees the next offer and what it would add instead of the same bill twice (the heat-pump house with a roof on G12: `7 530,25 zł`, next `G12w +2,00 zł`). The roof note left the sentence for its own line with the thousands separator the rest of the report prints (`2 581 kWh`). The pinned strip was translucent and three lines tall, so the heating options showed through it and it hid a whole question while scrolling: it is now opaque, two lines, **56 px**, and it sits at the top of the viewport rather than 8 px below it. The tariff table stops being a table below 640 px — each row is the name, then `rok` and `różnica` over their figures — because four columns squeezed `Ceny Dynamiczne · sieć G14dynamic` into four lines; `role="table"`/`row`/`rowheader`/`cell` keep the structure through the display change and the accessibility tree reads `row "G12w rok 3 218,12 zł różnica −118,32 zł"` at 390 px. At 320 px the two bill cards overflowed their cells by a few pixels; the figures lose a size below 360 px, as the table's already did. Checked at 320, 360, 390, 640, 800, 980, 1100 and 1440 px: no sideways scroll, no console errors, the verdict at 336 px and the table at 784 px in a 900 px viewport; `npm test` 255 tests
 - [x] Scale view — `src/lib/scale.js` multiplies the household's own year plan by 1 000, 10 000 or 100 000 and subtracts it from the bundled PSE load year, slot for slot. A hundred thousand flats of four take **203 MW** off the grid at 20:00, when the wash and the dishwasher overlap, against the **20 221 MW** the country draws at that time of day on average — **1,0%** — and move **34,4 GWh** out of the 17:00–21:00 window in the year, 344 kWh each; the heat-pump house with a car takes **923 MW**, **4,6%**, because 7,2 kW of charger leaves the evening. The card also reports what the number is not: the record evening of 2025 peaked at **17:00** (25 211 MW), before these households draw anything, so subtracting their load there would be subtracting zero; the annual mean evening profile peaks at **19:30**, which is where the wash is. `test/scale.test.js` derives the arithmetic on a hand-built day (a thousand households moving 1 kW is 1 MW and 1 MWh), pins the bundled numbers, and checks that the relief scales exactly with the count and that nothing appears from nowhere
 - [x] Deploy to GitHub Pages at a public address and put the link in the README — <https://morawskidotmy.github.io/hh27/>, served from `main` at the repository root with no build step, all eight files the page fetches answer 200 from the live host, and the address is in `README.md`
 - [ ] Record the five-minute demo following the script in `CONCEPT.md`
@@ -287,10 +301,17 @@ they part.
 
 ## Open questions
 
-- The UI/UX is currently poor and needs a focused design pass before submission. From the
-  moment someone opens the deployment, it should be obvious what the app does, what is
-  happening on screen, and why. There is too much text to expect visitors to read; cut it
-  down and make the purpose and next action clear, then verify the result on mobile and desktop.
+- From the moment someone opens the deployment, it should be obvious what the app does, what is
+  happening on screen, and why, without reading a paragraph. The hero is now one sentence and the
+  report leads with its figure; what is left is the day card, which still opens with two paragraphs
+  of prose above its stat strip — the same shape the report card just lost. A label and a caption
+  could carry the same three facts (the curve, the tariff, the compass window) in the space the
+  first paragraph takes.
+- The report card's fairness panel is still a stack of six boxes of two to three lines each,
+  about 700 px on a phone, where the comparison is one line per tariff (`G12 · 7 z 8 płaci mniej`)
+  with the harmed household under it only when there is one. The next design pass should decide
+  whether it folds behind a `<details>` like the other explainers or stays visible: it is the
+  differentiator a juror looks for, and it is also the longest block under the figure.
 - Evaluate time prediction models as an additional way to improve forecasts, especially
   next-day electricity prices and household load. Compare candidate models against the
   existing persistence and seasonal-naive baselines, and keep only a model that improves
