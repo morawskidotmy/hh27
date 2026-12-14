@@ -364,7 +364,7 @@ they part.
   wash's peak (0,5 kWh) the surplus covers — the rule `plan-year.js` kept privately and now imports, so
   the year and the day cannot drift. `dayTariffFor` takes the roof and returns the discounted series
   as `prices` beside `tariffPrices`, the curve's caption says `po odjęciu dachu`, the stats read
-  `Najtaniej z dachem`, and a green line names the window (`Dach daje 1,59 kWh nadzwyżki między 09:00 a
+  `Najtaniej z dachem`, and a green line names the window (`Dach daje 1,59 kWh nadwyżki między 09:00 a
   15:00`); a roof that produces only what the house uses gets a muted sentence instead, and a household
   without panels gets no line at all. The money is computed on the placements, not on the discount:
   `billRoofed` shares each quarter-hour's surplus between the cycles drawing in it, so two cycles in
