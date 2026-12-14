@@ -3,10 +3,10 @@
 The backlog the loop executes, in order. One item per iteration unless an item is trivial.
 Every item ends with something checkable — a command, a number, or a rendered screen.
 
-**Next three:** the day card planned on the household's own tariff (tomorrow's compass from PSE's
-`pdgsz` endpoint, which answers a browser the way the price curve does) · the five-minute demo
-recorded against the script in `CONCEPT.md` · the submission form filled in with the repository,
-the app address and the ten-minute install note.
+**Next three:** the five-minute demo recorded against the script in `CONCEPT.md`, with the numbers
+the page now shows · the submission form text committed in the repository — description, repository
+link, app address, the ten-minute install note — so it can be pasted into the form · the rules read
+once more against what is in the repository, with anything missing listed.
 
 ## Where the project is
 
@@ -36,12 +36,12 @@ window and the chart's grid from the day's own start instant. Every tariff in th
 solved on its own marginal price — the seller's energy price, the operator's network charge of the
 same zone and the levies — so a row says what the best plan on that offer is worth: G12w's own plan
 is **156,65 zł** against the 57,08 the exchange-priced plan was worth, because the exchange is
-cheapest at noon on many days and G12w charges a workday noon at its peak rate. 239 tests pass with
+cheapest at noon on many days and G12w charges a workday noon at its peak rate. 253 tests pass with
 no install step,
 in a few seconds. The page is live at <https://morawskidotmy.github.io/hh27/>.
 
 ```bash
-npm test              # 239 tests, node --test
+npm test              # 253 tests, node --test
 npm run dev           # http://localhost:5173
 npm run audit         # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
@@ -54,7 +54,8 @@ npm run verify:data   # re-fetch 9 days from PSE (4 price, 5 load), compare to t
 npm run fetch:carbon  # rebuild the carbon year from one request, about three seconds
 npm run fetch:day     # rebuild the bundled day: PSE prices and its carbon, one request
 npm run fetch:compass # rebuild the compass year: the class of every hour, about two minutes
-npm run tomorrow      # tomorrow's published curve, read the way the plan card reads it
+npm run tomorrow      # tomorrow's curve and compass, the tariff the card picks, and the plan
+npm run tomorrow -- --tariff tauron-g12w   # the same day on any of the five offers
 npm run sample:meter  # rebuild the 90-day sample export the page offers to try
 ```
 
@@ -75,6 +76,25 @@ would say 02:00) and on 2026-10-25 slot 16 as **03:00** with 02:00 twice before 
 says `z 92 kwadransów`. `test/dayclock.test.js` (7 tests) pins both transition days against
 `localClock` slot by slot, the sampling, the windows, and that the parameter changes nothing on a
 uniform day.
+**The day plans on the tariff, not on the exchange.** `src/lib/daytariff.js` prices the day the way
+the year plan prices the year: the seller's zone price, the operator's network charge of the same
+zone, the three levies and the excise, on the offer the report marks cheapest — so the chart, the
+stats, the table, the saving and the "why" rows are one number, the price this household would pay.
+For the flat of four that offer is **Ceny Dynamiczne · sieć G14dynamic**, and the compass for the
+day comes from PSE's `pdgsz` endpoint, which answers a browser the way the price does. On 2026-12-15
+the compass marks **S3 from 06:00 to 18:00**, so the network costs 0,3881 zł/kWh there against
+0,0893 and the card names that window; the wash and the dishwasher move to 20:30 for **0,23 zł** of
+the day's 1,66 zł. A PGE household priced on G12w sees its own two rates instead of the market, and
+its wash moves to the 13:00–15:00 off-peak for **0,95 zł of 2,01 zł** — the same finding the year
+table makes, now visible on the day. The bundled sample day carries its own 96 classes (S3 at
+13:00–14:00), so the offline card prices the same offer; a day whose compass is missing falls back
+to the exchange price with one sentence, and a tariff with one price keeps the usual times because
+there is nothing to shift. `test/daytariff.test.js` (9 tests) pins the G12w step against
+`tariffs.json`, the compass price slot by slot, the plan that leaves the exchange's cheapest hour
+because the tariff charges it at peak, the fallback and every sentence; `test/tomorrow.test.js`
+grows 5 tests for the compass reader (hourly rows, the latest publication, the two clock-change
+days, five refusals).
+
 Carbon stays on the bundled day alone: energy-charts refuses cross-origin reads and tomorrow has
 no measured mix, so the emission stat, the curve, the CO₂ column, the CO₂ row and the slider are
 absent on the live day and one sentence says why; a single button switches days
@@ -252,6 +272,7 @@ they part.
 - [x] Tomorrow view uses the real published curve when it exists and says so when it is a forecast — `src/lib/tomorrow.js` asks PSE for the next local date's curve from the browser (the endpoint sends `access-control-allow-origin: *`, checked), and on 2026-12-14 the card showed **Plan na jutro**, wtorek 15 grudnia, with 96 published quarter-hours from 491,64 to 1 839,51 zł/MWh, mean 1 017,16, fetched at 17:11. The line under the heading names the published curve and the forecast beside it; the household's background is labelled a forecast on both days. The request is deferred 300 ms and aborted after 6 s, and each failure has its own sentence: not published yet, no network, a body that is not a complete local day. Carbon stays on the bundled day because energy-charts refuses cross-origin reads and tomorrow has no measured mix, so the emission stat, curve, column, row and slider are absent on the live day and one sentence says why; one button switches days. `npm run tomorrow` prints the same day from the terminal, `test/tomorrow.test.js` (13 tests) pins the date arithmetic, the slot placement, five refusals and every sentence, and the card was checked in a headless browser at 390 and 1100 px in both states and in all three fallback states, no console errors and 390 of 390 px wide
 - [x] The day card's hour labels on a clock-change day — `src/lib/dayclock.js` turns a published day into its own wall clock: `label(slot)` from the day's start instant, `slotAt("06:00")` as a time rather than an index, and `sample()` for the forecast's 96-slot mean day. The scheduler's windows, the naive arm, `checkPlan`, the explainer's sentences, the trade-off copy, the stat strip and the chart's grid all take it, and `refreshTomorrow` no longer refuses a 92- or 100-quarter-hour day. On 2026-03-29 slot 8 is **03:00** (an ordinary day calls it 02:00), 06:00 is slot 20 and the wash's window ends at slot 88; on 2026-10-25 slot 16 is **03:00** after 02:00 twice, 06:00 is slot 28 and the forecast's peak at 19:00 is slot 80, where slot arithmetic said 20:00. `test/dayclock.test.js` (7 tests) pins both transition days against `localClock` slot by slot, the skipped and repeated hour, the sampling totals, a plan that is a wall-clock time on all three day lengths, and that the clock changes nothing at all on the bundled 96-slot day
 
+- [x] The day card plans on the recommended tariff — `src/lib/daytariff.js` prices the day with the same `marginalPricesFor` the year plan minimises, on the offer `audit.best` names, and `src/lib/tomorrow.js` reads the day's classes from PSE's `pdgsz` endpoint (the latest publication of each hour, `is_active` only, 23/24/25 hours by the day's own length). On 2026-12-15 the flat of four's card is on Ceny Dynamiczne · sieć G14dynamic with **S3 06:00–18:00** at 0,3881 zł/kWh against 0,0893, and the wash moves to 20:30 for **0,23 zł**; a PGE household on G12w moves its wash to the 13:00–15:00 off-peak for **0,95 zł of 2,01 zł**. The bundled day carries its own classes so the offline card prices the same offer, a missing compass falls back to the exchange with one sentence, and a flat tariff keeps the usual times. `npm run tomorrow -- --tariff <id>` prints any of the five offers, `test/daytariff.test.js` (9 tests) and five new tests in `test/tomorrow.test.js` pin it, and the card was checked in a headless browser at 390 and 1100 px on the live day, the sample day, the offline day and the compass-missing day, with no console errors and no sideways scroll; `npm test` 253 tests
 - [x] Plan every tariff on its own marginal price — `marginalPricesFor` in `src/lib/tariff.js` returns what one more kilowatt-hour costs in each quarter-hour under one tariff (the seller's energy price, the operator's network charge of the same zone, the three levies and the excise, in PLN/MWh), `schedule()` and `planYearFor` take it as `objective`, and `planYearForOptions` solves the year once per candidate tariff and bills each plan on its own tariff. A tariff that charges the same in every hour — G11, and every regulated group that does not follow the market — keeps the exchange-priced plan, because a flat objective gives the search nothing to optimise. The flat of four's **G12w row goes from 57,08 zł to 156,65 zł** and its G12 row from 63,75 to 167,29, because the exchange-priced plan ran the cycles at noon, which G12w charges at its peak rate; the compass row goes from 258,43 to **260,93 zł**, and the smallness is the finding: the exchange is already expensive in the hours PSE marks S3. The rows that cannot move stay put (G11 0,00 zł, the dynamic contract on G11 205,07 zł), and the card's sentence moved into `describePlanYear` so a test prints it. `test/marginal.test.js` (10 tests) pins each tariff's marginal price against `tariffs.json` rather than against the module, checks that no row's own plan is dearer than the exchange-priced one on that row, and pins the card's sentence for a G11 and for a G12w household; the whole table costs about 100 ms for five offers, which is what the deferred card was already spending on two plans.
 
 ## Phase 5 — the submission
@@ -288,6 +309,11 @@ they part.
   while the bars are now the day's own quarter-hours, so on a 92- or 100-slot day a mark sits up to
   3% of the width away from its true slot. The number above it is the day's own; the marks are
   decorative and `aria-hidden`, and placing them would mean drawing them inside the SVG.
+- The day card plans on the tariff the report marks cheapest **at unchanged consumption**. A
+  household that follows the plan could find another offer cheaper afterwards — the year card is
+  where the after-plan ranking lives, and the day card's sentence says "najtańszą w raporcie roku"
+  rather than "najtańszą po planie". Making the card plan on the post-plan winner would mean
+  solving the year before the day, which is the report's job, not the card's.
 - The year's carbon comes from the model's cycles even when a meter export is loaded, for the
   same reason the fuse does: the meter measures the flexible loads too, so adding real cycles on
   top would count the wash twice. The money is unaffected; the kilograms on the year card are the

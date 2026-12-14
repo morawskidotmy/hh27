@@ -1127,3 +1127,50 @@ is the best that offer can do, so two rows are no longer "the same plan" and the
 say which tariff moved and by how much. The day card still plans on the exchange price, because
 that is the curve it draws and tomorrow's compass is not fetched yet; a household on G14dynamic
 therefore sees a day plan that ignores the classes, and that is the next item in `PLAN.md`.
+
+## 2026-12-14 — The day card plans on the recommended tariff
+
+**Decision.** The day card's plan minimises the price of the tariff the year report marks cheapest,
+not the exchange price: `src/lib/daytariff.js` builds the day's `marginalPricesFor` series from the
+published day and the day's zones, and for a compass tariff those zones are the classes PSE
+published for that date. The card names the tariff, says what the curve is, and names the window
+the compass asks to spare.
+
+**Why.** The exchange is a price no household pays. A G12w bill charges its own two rates, so the
+noon hour the exchange marks cheapest is that tariff's peak; a G14dynamic bill charges the class of
+the hour, so an hour with a low exchange price can be its dearest. The report now recommends one of
+five offers, and advice on any other price is advice the household cannot act on. The year table
+already made this argument for the year — G12w's own plan is worth 156,65 zł against the 57,08 an
+exchange-priced plan earned on it — and the day card was the last place still pricing the market.
+The compass half is what makes the card honest for the offer the report recommends most often: PSE
+publishes tomorrow's classes a day ahead from the same host as the price, with the same cross-origin
+permission, so the card can price tomorrow's network without a key or a proxy.
+
+**What it says.** On 2026-12-15 the flat of four's card is on Ceny Dynamiczne · sieć G14dynamic, the
+compass marks S3 from 06:00 to 18:00, and the network charge there is 0,3881 zł/kWh against 0,0893 —
+the curve steps and the card says so. A PGE household on G12w sees its own two rates instead of the
+market, and the wash moves to the 13:00–15:00 off-peak for **0,95 zł of the day's 2,01 zł**. The
+bundled sample day carries its own 96 classes (S3 at 13:00–14:00), so the offline card prices the
+same offer without a request.
+
+**Rejected.** *Planning on the household's current tariff* — the default household is on G11, where
+every hour costs the same, so the card would read 0,00 zł and show an arbitrary placement; and
+G14dynamic is never a "current" group (`CURRENT_GROUPS` is G11, G12, G12w), so the compass could
+never appear at all. *Drawing both curves* — the exchange as a faint line and the tariff as the
+solid one — two price lines on a 390 px chart with a carbon line already on its own axis; the
+saving is one curve that is the price the plan actually minimises, so the chart, the stats, the
+table, the saving and the "why" rows stay one number. *Filling a missing compass with the last
+known class* — a class the operator never charged, on a card whose whole claim is that its numbers
+can be checked.
+
+**Cost.** The card's money is the tariff's money, which includes the network charge and the levies,
+so the same placement shows a smaller saving than the exchange arithmetic did: the flat of four's
+wash and dishwasher save 0,23 zł on 15 December, not the 1,68 zł the exchange gap suggested, because
+every hour the wash can reach is in the same class. That is the honest number and the card says
+which hours it cannot reach. The recommended tariff is chosen at unchanged consumption, so a
+household that follows the plan could find another offer cheaper afterwards; the card says
+"najtańszą w raporcie roku", and the year card is where the after-plan comparison lives. A compass
+tariff whose classes are missing (a request that fails while the price arrives) falls back to the
+exchange price and says so, which keeps the page working offline; the bundled day does not have that
+hole because `scripts/fetch-day.mjs` now refuses to write a day without its classes. `npm run
+tomorrow -- --tariff <id>` prices any of the five offers, so a card and a terminal can be compared.

@@ -28,7 +28,7 @@ npm run dev     # http://localhost:5173
 ## Test it
 
 ```bash
-npm test        # node --test, 239 tests, a few seconds
+npm test        # node --test, 253 tests, a few seconds
 npm run audit   # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
 npm run plan    # a year of cycles placed under a deadline and the household's fuse
@@ -105,8 +105,8 @@ prices that year under every tariff of the operator the household is on:
   house or a car. The search is exact, checked against a brute force over every combination of
   starts on the bundled day at four fuse sizes. A year of it is solved a day at a time:
   **365 days, zero deadlines missed, zero quarters above the fuse**, in 21 ms. The page shows
-  tomorrow's published curve with the plan on it and the fuse it has to respect; `npm run plan`
-  prints the year;
+  tomorrow's plan on the tariff the report recommends, with the fuse it has to respect;
+  `npm run plan` prints the year;
 - **tomorrow's price, read live, and the label that says which side is a forecast**:
   `src/lib/tomorrow.js` asks PSE for the day-ahead curve it published for the next local date —
   the endpoint answers a browser directly, so there is no key, no proxy and no server. On
@@ -122,6 +122,20 @@ prices that year under every tariff of the operator the household is on:
   energy-charts refuses cross-origin reads and tomorrow has no measured mix: the emission stat,
   curve, column, row and slider are absent there and one sentence says why, with one button to
   switch between the two days. `npm run tomorrow` reads the same day from the terminal;
+- **the day planned on the tariff, not on the exchange**: the exchange is a price no household
+  pays, so the card's plan used to send a G12w house to the noon hour its own tariff charges as
+  its peak, and it could not see a compass class at all. `src/lib/daytariff.js` prices the day
+  with the same `marginalPricesFor` the year plan minimises — the seller's zone price, the
+  operator's network charge of the same zone, the levies and the excise — on the offer the report
+  marks cheapest. On tomorrow's published data the flat of four's card is therefore priced on
+  Ceny Dynamiczne · sieć G14dynamic: the curve steps where PSE's compass moves the network from
+  0,0893 to 0,3881 zł/kWh (S3 06:00–18:00 on 15 December), and the card names that window. A PGE
+  household on G12w sees its own two rates instead of the market, and the wash moves to the
+  13:00–15:00 off-peak for **0,95 zł of the day's 2,01 zł**. The compass for the day comes from
+  PSE's `pdgsz` endpoint, which answers a browser like the price does; the bundled day carries
+  its own classes so the offline sample still prices it, and a day whose compass is missing falls
+  back to the exchange price with one sentence saying so. `npm run tomorrow -- --tariff
+  tauron-g12w` prints any of the five offers;
 - **a full year of real prices**, 2025 as 35 040 quarter-hours in 239 kB: minimum
   −532.33 zł/MWh on 19 June at 14:00, maximum 1 864.27 on 2 June at 20:00, and 1 414
   negative slots. Every one of the 384 rows re-checked against PSE matched exactly;
@@ -220,7 +234,9 @@ It is a working calculator with no gap left in the tariff table: the dynamic con
 twice, on the household's current distribution group and on G14dynamic, whose zones are PSE's
 Energetyczny kompas bundled as a fourth year. The plan card no longer shows one fixed day:
 it reads the curve PSE published for tomorrow and says which of its two sides is a forecast, falling
-back to the bundled day when there is no network. The consumption year is no longer one of the gaps:
+back to the bundled day when there is no network. Nor does it plan on the exchange any more: the day
+is priced on the tariff the report recommends, which for most households is the compass one, so the
+classes PSE publishes for tomorrow are part of the card. The consumption year is no longer one of the gaps:
 a household can upload its own export and the report is priced on it, and the day's background is a
 forecast rather than a mean day.
 
@@ -238,7 +254,8 @@ src/lib/schedule.js   cycles, windows, the fuse, and an exact constrained search
 src/lib/tradeoff.js   the złoty/CO₂ shadow price, the slider, and the sentence under it
 src/lib/explain.js    why each appliance stands where the plan puts it, and what it beat
 src/lib/forecast.js   the background's shape, level and trend, scored against a naive baseline
-src/lib/tomorrow.js   the day on the card: PSE's published curve, and which side is a forecast
+src/lib/tomorrow.js   the day on the card: PSE's published curve and compass, and which side is a forecast
+src/lib/daytariff.js  the day priced on the tariff the report recommends, and the sentence saying which
 src/lib/dayclock.js   the card day's own clock: hour labels, windows and 92/100-slot days
 src/lib/plan-year.js  365 days of cycles at the usual times and at the planned ones
 src/lib/scale.js      the same plan in a thousand households, on the national load curve
