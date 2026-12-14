@@ -11,6 +11,7 @@
     "dev": "node scripts/serve.mjs",
     "start": "node scripts/serve.mjs",
     "test": "node --test",
+    "audit": "node scripts/audit.mjs",
     "fetch:prices": "node scripts/fetch-prices.mjs",
     "fetch:load": "node scripts/fetch-load.mjs",
     "fetch:carbon": "node scripts/fetch-carbon.mjs",
