@@ -3,21 +3,23 @@
 The backlog the loop executes, in order. One item per iteration unless an item is trivial.
 Every item ends with something checkable — a command, a number, or a rendered screen.
 
-**Next three:** a meter import that replaces the questionnaire · the dynamic contract as a
-seventh option · the household forecast for tomorrow, with its error on held-out days.
+**Next three:** the constrained scheduler, now measured against the gap the dynamic row names ·
+a meter import that replaces the questionnaire · the household forecast for tomorrow, with its
+error on held-out days.
 
 ## Where the project is
 
 A working calculator on real data: eight questions about a household, a year of quarter-hours
 built from them, and a report that prices that year under every tariff of the operator the
-household is on, names the cheapest, and says what the switch is worth. Under the report, the
-same page places a wash, a dishwasher and a car on a real PSE day. The whole of 2025 is bundled
-three times, slot for slot on the same 35 040 quarter-hours: 239 kB of day-ahead prices, 309 kB
-of national load and 242 kB of grid carbon intensity, each with a script that rebuilds it and a
-test that pins it. 110 tests pass with no install step, in two seconds.
+household is on — including the dynamic contract, which follows the exchange instead of a
+price list — names the cheapest, and says what the switch is worth. Under the report, the
+same page places a wash, a dishwasher and a car on a real PSE day. The whole of 2025 is
+bundled three times, slot for slot on the same 35 040 quarter-hours: 239 kB of day-ahead
+prices, 309 kB of national load and 242 kB of grid carbon intensity, each with a script that
+rebuilds it and a test that pins it. 123 tests pass with no install step, in three seconds.
 
 ```bash
-npm test              # 110 tests, node --test, about two seconds
+npm test              # 123 tests, node --test, about three seconds
 npm run dev           # http://localhost:5173
 npm run audit         # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
@@ -64,6 +66,19 @@ on is the smaller one inside TAURON. Both sellers' G11 bills at 1 800 kWh still 
 published annual figures to the grosz, which is the check that the transcription and the
 invoice chain are both right.
 
+**And the fourth row is the one that matters.** The dynamic contract — RDN Fixing I plus
+TAURON's published 8,42 gr/kWh netto, which is its 0,1097 zł/kWh brutto once excise and VAT
+are counted — costs the same flat **3 624,64 zł**, **288,20 zł more** than its G11, at
+unchanged habits. The household's kilowatt-hours would buy at **494,16 zł/MWh** while the
+year averaged **441,87**, because it uses electricity in the evening: the gap is its shape,
+not the tariff, and it is now the number the scheduler has to win back. The fairness panel
+says the same about everybody — at unchanged consumption the dynamic contract is dearer for
+**all eight** households, from **114,95 zł** to **1 685,61 zł**. Hourly settlement and the
+quarter-hour index agree to the grosz because the generated profile is hourly, and the
+report says so instead of claiming a precision the model lacks; the G14dynamic network
+classes (0,0224 to 2,3756 zł/kWh netto) are transcribed but not billed, because their hours
+come from PSE's Energetyczny kompas and that history is not bundled.
+
 What the 2025 prices say, and what the product is built on: the year averages
 **441.87 zł/MWh**, ran from **−532.33** (19 June, 14:00) to **1 864.27** (2 June, 20:00),
 and **1 414 quarter-hours were negative**, 94% of them between 09:00 and 17:00.
@@ -108,14 +123,15 @@ they part.
 
 - [x] Cost engine: a profile and a tariff give a yearly bill — `src/lib/tariff.js` splits a year of quarter-hours into energy, network charge, three levies, excise, standing charge, capacity charge and abonament, then VAT on the whole; the three published annual bills match to the grosz, the capacity band reads the total to the watt-hour so a year of exactly 1 200 kWh stays in its band, and `npm run audit` prints the ranked bills for the generated household
 - [x] Audit across every bundled tariff and operator — the engine ranks them and `npm run audit` now prints the generated household's ranking with the gap against its own G11: **118,32 zł** for the flat of four, **449,41 zł** for the heat-pump house, against a **484,40 zł** spread across two operators that a household cannot choose between; the fairness view moves to the report screen
-- [ ] Dynamic contract as a seventh option — priced off the day-ahead curve we bundle plus a published seller margin, with the error against TGE's Fixing I stated rather than hidden, and G14dynamic's four usage classes on the network side
+- [x] Dynamic contract as a fourth option on the household's own operator — `sellers.tauron.dynamic` carries the cennik: RDN Fixing I plus 8,42 gr/kWh netto, which reproduces the seller's published 0,1097 zł/kWh brutto to the grosz, with the cennik's minimum price on the monthly average; `dynamicOptionFor` pairs it with the network group the household keeps, `billFor` prices it off the bundled year, and the audit shows it as a row with the index it would have paid. At unchanged habits it is dearer for all eight panel households (+114,95 to +1 685,61 zł) and **288,20 zł** for the flat of four, whose kWh would buy at 494,16 zł/MWh against the year's 441,87 — the number the scheduler now has to beat. Hourly and quarter-hour settlement agree to the grosz because the profile is hourly, and the report says so; the difference between PSE's RCE and TGE's Fixing I is stated as unsized rather than estimated. PGE has no row because two sources disagree about its markup
+- [ ] Price the network side under G14dynamic — the four classes are transcribed (0,0224 / 0,0893 / 0,3881 / 2,3756 zł/kWh netto) but not billed, because which hours are S1 to S4 is published by PSE in the Energetyczny kompas a day ahead; needs that history bundled like the price year, then the classes become a second axis of the plan
 - [x] Fairness view — `src/lib/audit.js` prices a fixed panel of eight representative households under every candidate tariff and reports, per tariff, how many would pay less and which would pay more; on the TAURON 2026 table G12w hurts nobody in the panel while G12 costs the gas-cooking five-person flat **15,40 zł** a year, `test/audit.test.js` re-prices the named household independently and checks that every row accounts for all eight
-- [x] Report screen — the page opens on the eight questions beside the report; the headline carries the złoty figure and the *przy niezmienionym zużyciu* label, both above the fold at 1100 px; the ranked list marks the current and the cheapest tariff, the CO₂ figure carries its estimate label and a `<details>` method, and one answer change recomputes the report in **37 ms** in the browser, checked by screenshot at 390 and 1100 px and by scripted interaction (one person, a heat-pump house with a car and 6 kWp, the PGE operator, already-on-the-cheapest tariff, no appliances)
+- [x] Report screen — the page opens on the eight questions beside the report; the headline carries the złoty figure and the *przy niezmienionym zużyciu* label, both above the fold at 1100 px; the ranked list marks the current and the cheapest tariff, the CO₂ figure carries its estimate label and a `<details>` method, and one answer change recomputes the report in **37 ms** in the browser, checked by screenshot at 390 and 1100 px and by scripted interaction (one person, a heat-pump house with a car and 6 kWp, the PGE operator, already-on-the-cheapest tariff, no appliances). The dynamic row shows the index it would have paid and a `<details>` with the markup, the household's own average against the year's, the negative-price share, the resolution and the G14dynamic caveat, re-checked by screenshot at 390 and 1100 px for the flat of four and for the heat-pump house
 
 ## Phase 4 — the plan
 
 - [ ] Household forecast for tomorrow — a small model fitted offline on the bundled year, with its error reported on held-out days against a seasonal-naive baseline
-- [ ] Constrained scheduler — deadlines and a shared fuse, with a test that runs all 365 bundled days and asserts zero deadline and zero capacity violations
+- [ ] Constrained scheduler — deadlines and a shared fuse, with a test that runs all 365 bundled days and asserts zero deadline and zero capacity violations, and the annual saving it produces reported against the gap the dynamic row names (**288,20 zł** for the flat of four)
 - [ ] The złoty/CO₂ slider — moving it changes the plan, both endpoints are explainable in one sentence each, and a test names the days where the cheapest slot is not the cleanest: price and carbon correlate at r = 0.67, so the slider must not sell a trade-off bigger than the year really has
 - [ ] Explanation panel — every placement names the slot it beat and the difference
 - [ ] Tomorrow view uses the real published curve when it exists and says so when it is a forecast

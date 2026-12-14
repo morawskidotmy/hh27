@@ -337,6 +337,73 @@ decisions. The two agree only if the chain — energy + network + three levies +
 standing charge + capacity charge, then VAT on the whole — is built the way an invoice is,
 so `test/tariff.test.js` pins all three to the grosz.
 
+### The dynamic contract, `sellers.tauron.dynamic`
+
+A dynamic price is not a tariff group. The seller publishes a formula — the day-ahead
+fixing plus a fixed addition — and the household keeps whatever distribution group its
+meter is on. `src/data/tariffs.json` therefore keeps it in a `dynamic` block on the seller,
+not in `groups`, and `dynamicOptionFor` pairs it with the network group the household
+already has.
+
+| Fact | Value | Source |
+| --- | --- | --- |
+| index | **RDN Fixing I** (TGE) | tauron.pl, *Ceny Dynamiczne* |
+| seller's addition | **0,1097 zł/kWh brutto** | tauron.pl, "Co wpływa na rachunek końcowy?" |
+| the same, netto | **8,42 gr/kWh** netto over excise | (0,1097 / 1,23) − 0,005 = 0,0842 |
+| settlement | hourly weighted average over the month | tauron.pl, "rozliczenie odbywa się na podstawie średniej ważonej" |
+| minimum price | **0,005 zł/kWh netto** (0,0062 brutto) on the monthly average | cennik par. 2, read through two secondary summaries |
+| commercial charge | none | tauron.pl |
+
+The transcription is checkable in the way the regulated bills are: our chain charges the
+markup netto and adds excise as its own line, so the two only reproduce the seller's
+figure together — (0,0842 + 0,005) × 1,23 = **0,109716**, which is the published 0,1097.
+`test/dynamic.test.js` pins that to four decimals, so a wrong markup cannot hide inside a
+plausible bill. The minimum price is transcribed from two summaries rather than from the
+cennik itself and is flagged as such in the data; on the bundled year it binds in no month
+(the lowest monthly average is **0,4306 zł/kWh**), so it moves no figure the product prints.
+
+**What it says, and it is the product's best argument.** On the 2025 price year the flat of
+four would pay **3 624,64 zł** on the dynamic contract against **3 336,44 zł** on its G11 —
+**288,20 zł more**, at unchanged habits. The reason is in the household's own numbers: its
+kilowatt-hours would buy at an average of **494,16 zł/MWh** while the year averaged
+**441,87**, because the household uses electricity in the evening. That gap is what moving
+the load has to win back, and it is a target the scheduler can now be measured against.
+**120,0 kWh** of its year (4,2%) fell in quarter-hours with a negative exchange price.
+
+The fairness panel makes the same point about everybody: at unchanged consumption the
+dynamic contract is dearer for **all eight** representative households, from **114,95 zł**
+(one person in a flat) to **1 685,61 zł** (four people in a house heated by resistance
+radiators). A report that hid that would be selling the product's headline rather than
+showing it.
+
+**Resolution.** TAURON settles hourly, the bundled index is a quarter-hour series, and the
+audit prices both. They agree to the grosz on the generated profiles — **0,00 zł** — because
+`src/lib/profile.js` builds four equal quarter-hours per hour, so averaging cannot move a
+bill. The report says exactly that instead of claiming a precision it does not have, and
+`test/dynamic.test.js` shows the two settlements do differ once a profile varies inside the
+hour. A meter import is where that would start to matter.
+
+**The network side, G14dynamic, is transcribed but not billed.** TAURON Dystrybucja's 2026
+tariff puts four usage classes in place of the usual zones, netto per kWh: **S1 zalecane
+użytkowanie 0,0224**, **S2 normalne 0,0893**, **S3 zalecane oszczędzanie 0,3881**,
+**S4 wymagane ograniczenie 2,3756**, with the same standing charge as G11 (7,38 / 10,86) and
+the same 4,56 abonament. On the flat of four's 2 880 kWh the four classes would come to
+**64,51 / 257,18 / 1 117,73 / 6 841,73 zł** netto against G11's **709,63 zł** — a spread wide
+enough to be the product's whole argument, if the hours were knowable. They are not: which
+hours are S1 to S4 is published by PSE in *Energetyczny kompas* a day ahead and changes
+daily, and that history is not bundled. The interface says so rather than inventing a
+schedule.
+
+**PGE is not transcribed.** PGE Obrót sells a dynamic contract too, but two sources read on
+2026-12-14 disagree about its addition (0,1113 zł/kWh brutto on Selectra, 0,1052 on
+VoltValue citing URE), so `dynamicOptionFor` returns null for that operator and the audit
+shows no dynamic row there. A number with an error nobody can size is worse than a gap.
+
+**What is deliberately not sized.** The bundled index is PSE's RCE, not TGE's Fixing I. They
+are the same day-ahead market, but different published series, and the difference between
+them cannot be measured from the files in this repository. The report says that in one
+sentence instead of estimating it. Bundling a year of Fixing I is the way to close it.
+
 **Caveats, all of them small and all of them stated.**
 
 - Jakościowa was **0.0331** in the December 2025 decisions and rose to **0.0332** from
@@ -346,8 +413,12 @@ so `test/tariff.test.js` pins all three to the grosz.
 - From 1 October 2026 the *abonament* moved from the operator to the seller, at 4.59 zł
   netto for PGE Obrót (URE, 17 November 2026). The amount barely changes and we keep one
   figure for the year.
-- Only G11, G12 and G12w are transcribed. G13, G12n, G12as, G12e and G14dynamic wait, as do
-  Enea, Energa and Stoen.
+- Only G11, G12 and G12w are transcribed as tariff groups, plus TAURON's dynamic cennik.
+  G13, G12n, G12as and G12e wait, as do Enea, Energa and Stoen.
+- The dynamic contract is priced on the household's **current** distribution group, because
+  that is what a household keeps when it changes only the energy price. G14dynamic, which
+  would make the network charge follow the compass, is transcribed in the same block and not
+  billed; see above.
 - The **spread a household can act on is smaller than the spread in the table**. A household
   cannot choose its operator, so the comparison that matters is within one operator: on the
   stated 2 000 kWh shape, Tauron's three groups span 91 zł a year and PGE's span 170 zł,

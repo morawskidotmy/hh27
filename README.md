@@ -26,7 +26,7 @@ npm run dev     # http://localhost:5173
 ## Test it
 
 ```bash
-npm test        # node --test, 110 tests, about two seconds
+npm test        # node --test, 123 tests, about three seconds
 npm run audit   # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
 ```
@@ -60,10 +60,20 @@ prices that year under every tariff of the operator the household is on:
   a column beside it at 980 px and wider, so a changed answer moves a number that is already on
   screen: 37 ms per answer, because `src/lib/calendar.js` answers the local calendar once per
   timeline instead of once per slot;
+- **the dynamic contract, priced off the real year**: TAURON's cennik is RDN Fixing I plus
+  8,42 gr/kWh netto, which is the seller's published 0,1097 zł/kWh brutto once excise and VAT
+  are counted — a reconciliation the tests pin to the grosz. At unchanged habits it costs the
+  flat of four **3 624,64 zł** against its G11's 3 336,44: **288,20 zł more**, because its
+  kilowatt-hours would buy at 494,16 zł/MWh while the year averaged 441,87. That gap is the
+  number load shifting has to win back, and the report states it instead of hiding it. The
+  `<details>` under the table carries the markup, the household's own average price, the share
+  of its kWh taken at negative exchange prices, the reason hourly settlement moves nothing on
+  an hourly profile, and why the G14dynamic network classes are transcribed but not billed;
 - **the fairness view**: the same tariffs priced for eight representative households, so the
   report says who a recommendation would hurt. On the 2026 TAURON table G12w is dearer for
   nobody in the panel, while G12 costs one household 15,40 zł more — a five-person flat that
-  cooks on gas — and the report names it;
+  cooks on gas — and the report names it. The dynamic contract is dearer for all eight at
+  unchanged consumption, from 114,95 zł to 1 685,61 zł;
 - the quarter-hour price curve for 2026-12-13, from the PSE `rce-pln` API, with three flexible
   loads placed in their cheapest feasible window and the saving against a typical evening
   schedule;
@@ -102,9 +112,11 @@ prices that year under every tariff of the operator the household is on:
   boundary is where the tariff says it is in Polish local time, and that the fast calendar
   agrees with the readable date functions on all 35 040 slots of 2025.
 
-It is a working calculator with two gaps left in the open: loads are placed independently, so
-the main fuse is not yet a constraint, and the consumption year is a model rather than a meter
-reading — the CSV import in `PLAN.md` is the fix. The dynamic contract, the forecast and the
+It is a working calculator with three gaps left in the open: loads are placed independently, so
+the main fuse is not yet a constraint; the consumption year is a model rather than a meter
+reading — the CSV import in `PLAN.md` is the fix; and the dynamic contract is priced on the
+household's current distribution group, because the G14dynamic zones come from a compass PSE
+publishes a day ahead and that history is not bundled. The scheduler, the forecast and the
 scale view are next; `PLAN.md` is the order they happen in.
 
 ## Layout
@@ -150,8 +162,10 @@ licence notes are in [`docs/research/DATA.md`](docs/research/DATA.md).
 - **Generation mix**: energy-charts.info (Fraunhofer ISE), 15-minute, CC BY 4.0 — the
   source of the carbon-intensity estimate, credited in the page footer.
 - **Tariff prices**: the 2026 tariffs approved by URE for TAURON and PGE, transcribed into
-  `src/data/tariffs.json` with each decision number and source document. The rates, the zone
-  hours and the caveats are in [`docs/research/DATA.md`](docs/research/DATA.md) §4.
+  `src/data/tariffs.json` with each decision number and source document, plus TAURON's dynamic
+  cennik (the RDN Fixing I index and the seller's addition) and the operator's G14dynamic
+  classes. The rates, the zone hours and the caveats are in
+  [`docs/research/DATA.md`](docs/research/DATA.md) §4.
 
 No API keys, no paid services, no LLM calls, no personal data leaving the browser.
 

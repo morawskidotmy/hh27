@@ -403,3 +403,50 @@ documents is worth more than the nicety.
 
 **Cost.** A Polish typographer could object to the space in a four-digit number. The figures are
 still correct to the grosz, and `test/audit.test.js` pins the headline string.
+
+## 2026-12-14 — The dynamic contract is an energy price on the household's own network group
+
+**Decision.** `src/data/tariffs.json` keeps TAURON's dynamic cennik in a `dynamic` block on
+the seller, not in `groups`: the index (RDN Fixing I), the seller's addition (8,42 gr/kWh
+netto, which is the published 0,1097 zł/kWh brutto once excise and VAT are counted), and the
+cennik's minimum price on the monthly average. `dynamicOptionFor` pairs it with the network
+group the household already has, `billFor` takes the index series as `settings.index`, and the
+audit shows it as a fourth row. PGE gets no row, because two sources disagree about its
+addition.
+
+**Why.** A dynamic contract is an *energy* contract: the household keeps its distribution
+group and changes how the energy is priced, which is what the sellers' own pages describe. A
+model that made it a seventh tariff group would have had to invent a network side. The
+alternative — pricing the operator's G14dynamic group, whose four classes run from 0,0224 to
+2,3756 zł/kWh netto — is the more interesting number and the one the concept asks for, but
+its zone hours are published by PSE in *Energetyczny kompas* a day ahead and change daily.
+We do not bundle that history, and a made-up schedule would put a factor of a hundred inside
+a headline figure. The four classes are transcribed anyway, with the reason they are not
+billed, so the next iteration can pick them up the moment the compass history is bundled.
+
+**Why the markup reconciles to the grosz.** The seller publishes one number a household can
+check: 0,1097 zł/kWh brutto over the exchange price. Our chain charges the markup netto and
+adds excise as its own line, so the transcription is right only if
+(0,0842 + 0,005) × 1,23 = 0,109716. `test/dynamic.test.js` asserts it to four decimals. The
+reading — that the published brutto figure already contains excise — is the conservative one:
+if the cennik means something else, our dynamic bill is 6,1 gr/kWh too cheap, which
+understates the gap we report rather than overselling the product.
+
+**Rejected.** *Estimating the difference between PSE's RCE and TGE's Fixing I* — the two are
+the same day-ahead market but different published series, and nothing in the repository can
+size the gap; the report says so in one sentence instead. *A fixed four-zone schedule for
+G14dynamic taken from a comparison site* — it would look like data and would be a guess.
+*A single "dynamic" row that ignores the network group* — then the bill would not add up
+against any invoice the household receives.
+
+**What the year says.** At unchanged habits the dynamic contract is dearer for every one of
+the eight panel households, from 114,95 zł to 1 685,61 zł, and 288,20 zł for the flat of
+four. Its kilowatt-hours would buy at 494,16 zł/MWh against the year's 441,87. That is not a
+disappointment, it is the target: the report now names the amount load shifting has to win
+back, and the scheduler can be measured against it instead of against an assumption.
+
+**Cost.** The dynamic row is TAURON-only, so a household on PGE sees three rows where its
+neighbour sees four, and the interface has to stay honest about why. The index is a 15-minute
+series while the contract settles hourly; the audit prices both and they agree to the grosz
+only because the generated profile is hourly, which is a property of the model rather than of
+the contract, and the report says exactly that.
