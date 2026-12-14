@@ -28,10 +28,8 @@
  * `warsaw.js`, not the host's clock or timezone database.
  */
 
-import { isNonWorkingDay } from './holidays.js';
-import { localClock, localDateKey, utcFromLocal } from './warsaw.js';
-
-const MINUTE = 60_000;
+import { calendarFor } from './calendar.js';
+import { localDateKey, utcFromLocal } from './warsaw.js';
 
 /** Minutes covered by one slot of the bundled timeline. */
 export const STEP_MINUTES = 15;
@@ -432,11 +430,6 @@ function budgets(answers) {
  * @param {string} dateKey
  * @returns {number}
  */
-function weekdayOf(dateKey) {
-  const [y, m, d] = dateKey.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
-}
-
 /**
  * Relative production of one hour of one month, a clear-sky bell over the
  * daylight hours. The month table already carries the seasonal yield, so this
@@ -483,7 +476,7 @@ export function profileFor(input, timeline = profileYear()) {
     throw new Error('timeline.stepMinutes must divide an hour');
   }
 
-  const stepMs = stepMinutes * MINUTE;
+  const calendar = calendarFor(timeline, slots);
   const budget = budgets(answers);
   // The budgets are annual. A caller that hands in a day gets a day's share of
   // them rather than a year's energy in 96 slots; the shape is then normalised
@@ -512,12 +505,10 @@ export function profileFor(input, timeline = profileYear()) {
   const solar = new Float64Array(slots);
 
   for (let i = 0; i < slots; i++) {
-    const utcMs = startUtc + i * stepMs;
-    const dateKey = localDateKey(utcMs);
-    const hour = Number(localClock(utcMs).slice(0, 2));
-    const month = Number(dateKey.slice(5, 7));
-    const free = isNonWorkingDay(dateKey);
-    const weekday = weekdayOf(dateKey);
+    const hour = Math.floor(calendar.minutes[i] / 60);
+    const month = calendar.month[i];
+    const free = calendar.free[i] === 1;
+    const weekday = calendar.weekday[i];
     const cold = HEAT_MONTH[month - 1] / COLDEST_MONTH;
 
     // Winter is darker and the household is indoors more.
@@ -573,10 +564,16 @@ export function profileFor(input, timeline = profileYear()) {
   let pvUsedKwh = 0;
   let pvExportedKwh = 0;
 
+  // The components with a budget, and the kWh each slot of weight is worth.
+  // Hoisted out of the loop: `Object.keys` per slot allocates an array per
+  // quarter-hour, which is most of the cost of building a year.
+  const components = Object.keys(total).filter((key) => total[key] > 0);
+  const kwhPerWeight = components.map((key) => budget[key] / total[key]);
+
   for (let i = 0; i < slots; i++) {
     let consumption = 0;
-    for (const key of Object.keys(total)) {
-      if (total[key] > 0) consumption += (weight[key][i] / total[key]) * budget[key];
+    for (let c = 0; c < components.length; c++) {
+      consumption += weight[components[c]][i] * kwhPerWeight[c];
     }
 
     const produced = solar[i] * perSolarWeight;
@@ -588,9 +585,8 @@ export function profileFor(input, timeline = profileYear()) {
     pvUsedKwh += used;
     pvExportedKwh += produced - used;
 
-    const utcMs = startUtc + i * stepMs;
-    byMonth[Number(localDateKey(utcMs).slice(5, 7)) - 1] += imported;
-    byHour[Number(localClock(utcMs).slice(0, 2))] += imported;
+    byMonth[calendar.month[i] - 1] += imported;
+    byHour[Math.floor(calendar.minutes[i] / 60)] += imported;
   }
 
   let peakHour = 0;

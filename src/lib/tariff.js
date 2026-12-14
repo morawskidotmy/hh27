@@ -28,8 +28,8 @@
  * on top of the seller's price, which is how the invoice is built.
  */
 
-import { localClock, localDateKey } from './warsaw.js';
-import { isNonWorkingDay } from './holidays.js';
+import { calendarAt, calendarFor } from './calendar.js';
+import { localDateKey } from './warsaw.js';
 
 const MINUTE = 60_000;
 
@@ -111,6 +111,63 @@ function minutesOf(hhmm) {
 }
 
 /**
+ * A schedule rule with its wall-clock bounds as minutes, which is what the
+ * per-slot test needs. Parsing "06:00" is a string split, so it happens once per
+ * tariff rather than once per slot.
+ *
+ * @typedef {object} ParsedRule
+ * @property {'any'|'workday'|'free'} day
+ * @property {number} from
+ * @property {number} to
+ * @property {string} zone
+ * @property {number[]} [months]
+ */
+
+/** @type {WeakMap<ZoneRule[], ParsedRule[]>} */
+const parsedSchedules = new WeakMap();
+
+/**
+ * @param {ZoneRule[]} schedule
+ * @returns {ParsedRule[]}
+ */
+function parseSchedule(schedule) {
+  let parsed = parsedSchedules.get(schedule);
+  if (parsed === undefined) {
+    parsed = schedule.map((rule) => ({
+      day: rule.day,
+      from: minutesOf(rule.from),
+      to: rule.to === '24:00' ? 1440 : minutesOf(rule.to),
+      zone: rule.zone,
+      months: rule.months,
+    }));
+    parsedSchedules.set(schedule, parsed);
+  }
+  return parsed;
+}
+
+/**
+ * The zone a local moment is billed in: the schedule rules, and nothing else.
+ *
+ * @param {ParsedRule[]} rules
+ * @param {string} defaultZone
+ * @param {number} month  1-12
+ * @param {number} minutes minutes since local midnight
+ * @param {boolean} free  Saturday, Sunday or a statutory holiday
+ * @returns {string}
+ */
+function zoneOfRules(rules, defaultZone, month, minutes, free) {
+  for (const rule of rules) {
+    if (rule.months !== undefined && !rule.months.includes(month)) continue;
+    if (rule.day === 'workday' && free) continue;
+    if (rule.day === 'free' && !free) continue;
+    const inside = rule.from < rule.to ? minutes >= rule.from && minutes < rule.to : minutes >= rule.from || minutes < rule.to;
+    if (inside) return rule.zone;
+  }
+
+  return defaultZone;
+}
+
+/**
  * The zone a single quarter-hour is billed in.
  *
  * @param {TariffOption} option
@@ -118,23 +175,30 @@ function minutesOf(hhmm) {
  * @returns {string}
  */
 export function zoneAt(option, utcMs) {
-  const dateKey = localDateKey(utcMs);
-  const minutes = minutesOf(localClock(utcMs));
-  const month = Number(dateKey.slice(5, 7));
-  const free = isNonWorkingDay(dateKey);
+  const moment = calendarAt(utcMs);
+  return zoneOfRules(parseSchedule(option.schedule), option.defaultZone, moment.month, moment.minutes, moment.free);
+}
 
-  for (const rule of option.schedule) {
-    if (rule.months !== undefined && !rule.months.includes(month)) continue;
-    if (rule.day === 'workday' && free) continue;
-    if (rule.day === 'free' && !free) continue;
-
-    const from = minutesOf(rule.from);
-    const to = rule.to === '24:00' ? 1440 : minutesOf(rule.to);
-    const inside = from < to ? minutes >= from && minutes < to : minutes >= from || minutes < to;
-    if (inside) return rule.zone;
+/**
+ * The zone of every slot of a timeline under one tariff.
+ *
+ * Pricing many households under the same tariff — which the fairness view does,
+ * and the scale view will — repeats the same calendar work once per household.
+ * This computes it once, and `billFor` takes the result as `settings.zones`.
+ *
+ * @param {TariffOption} option
+ * @param {{startUtc: number, stepMinutes: number, slots?: number}} timeline
+ * @param {number} [slots]
+ * @returns {string[]}
+ */
+export function zonesFor(option, timeline, slots = timeline.slots) {
+  const rules = parseSchedule(option.schedule);
+  const calendar = calendarFor(timeline, slots);
+  const zones = new Array(slots);
+  for (let i = 0; i < slots; i++) {
+    zones[i] = zoneOfRules(rules, option.defaultZone, calendar.month[i], calendar.minutes[i], calendar.free[i] === 1);
   }
-
-  return option.defaultZone;
+  return zones;
 }
 
 /**
@@ -203,11 +267,16 @@ function priceOf(prices, zone, option) {
 /**
  * The bill for a profile under one tariff.
  *
+ * `settings.zones` is the zone array from `zonesFor` for the same timeline. A
+ * caller that prices several households under one tariff computes it once; the
+ * bill is then a sum over slots and costs a couple of milliseconds instead of
+ * the calendar work per slot.
+ *
  * @param {number[]} kwhPerSlot energy in each slot, kWh
  * @param {Timeline} timeline
  * @param {TariffOption} option
  * @param {TariffTerms} terms
- * @param {{phases?: 'singlePhase'|'threePhase'}} [settings]
+ * @param {{phases?: 'singlePhase'|'threePhase', zones?: string[]}} [settings]
  * @returns {Bill}
  */
 export function billFor(kwhPerSlot, timeline, option, terms, settings = {}) {
@@ -217,7 +286,11 @@ export function billFor(kwhPerSlot, timeline, option, terms, settings = {}) {
     throw new Error(`${option.id}: no standing charge for "${phases}"`);
   }
 
-  const stepMs = timeline.stepMinutes * MINUTE;
+  const zones = settings.zones ?? zonesFor(option, timeline, kwhPerSlot.length);
+  if (zones.length !== kwhPerSlot.length) {
+    throw new Error(`${option.id}: ${zones.length} zones for ${kwhPerSlot.length} slots`);
+  }
+
   /** @type {Record<string, number>} */
   const kwhByZone = {};
   let kwh = 0;
@@ -231,7 +304,7 @@ export function billFor(kwhPerSlot, timeline, option, terms, settings = {}) {
     }
     if (value === 0) continue;
 
-    const zone = zoneAt(option, timeline.startUtc + i * stepMs);
+    const zone = zones[i];
     kwhByZone[zone] = (kwhByZone[zone] ?? 0) + value;
     energy += value * priceOf(option.energyPlnPerKwh, zone, option);
     distribution += value * priceOf(option.distributionPlnPerKwh, zone, option);
