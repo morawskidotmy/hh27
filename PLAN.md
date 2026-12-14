@@ -4,8 +4,8 @@ The backlog the loop executes, in order. One item per iteration unless an item i
 Every item ends with something checkable — a command, a number, or a rendered screen.
 
 **Next three:** the household forecast for tomorrow, with its error on held-out days · the
-explanation panel that names the slot each placement beat · the five-minute demo recorded
-against the script in `CONCEPT.md`.
+design pass, one screen that reads on a 390 px phone · the five-minute demo recorded against
+the script in `CONCEPT.md`.
 
 ## Where the project is
 
@@ -18,14 +18,16 @@ fuse, states what a year of that plan is worth, and multiplies it by a thousand,
 or a hundred thousand households on the real national load curve. That day carries both of its
 curves — 96 quarter-hours of price and 96 of carbon intensity from the same date — and a slider
 under the chart prices a kilogram of CO₂ from 0 to the ratio of the day's ranges, re-solving the
-plan as it moves. The whole of 2025 is bundled three times, slot for slot on the same 35 040
-quarter-hours: 239 kB of day-ahead prices, 309 kB of national load and 242 kB of grid carbon
-intensity, each with a script that rebuilds it and a test that pins it. 176 tests pass with no
-install step, in a few seconds. The page is live at
+plan as it moves. Under the plan, one card per appliance says why it stands where it stands: the
+price at 06:00 against 19:00, what the cycle costs at each, the start it beat, and — for the house
+with a car — the cheapest hour the fuse took away, naming the car standing in it. The whole of 2025
+is bundled three times, slot for slot on the same 35 040 quarter-hours: 239 kB of day-ahead prices,
+309 kB of national load and 242 kB of grid carbon intensity, each with a script that rebuilds it
+and a test that pins it. 185 tests pass with no install step, in a few seconds. The page is live at
 <https://morawskidotmy.github.io/hh27/>.
 
 ```bash
-npm test              # 162 tests, node --test
+npm test              # 185 tests, node --test
 npm run dev           # http://localhost:5173
 npm run audit         # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
@@ -189,12 +191,12 @@ they part.
 - [ ] Household forecast for tomorrow — a small model fitted offline on the bundled year, with its error reported on held-out days against a seasonal-naive baseline
 - [x] Constrained scheduler — `src/lib/schedule.js` places each cycle inside its window with a deadline and under the household's shared fuse, including the background the rest of the house draws; the search is exact and checked against a brute force over every combination on the bundled day at four fuse sizes; `test/plan-year.test.js` runs all 365 bundled days and asserts **zero deadline and zero capacity violations** for the flat of four and for the heat-pump house with a car, while the usual evening breaks that house's 11 kW connection in 6 quarter-hours; `npm run plan` prices the year at **205,07 zł** on the dynamic contract against the **288,20 zł** premium, and **979,01 zł** for the house on G12w
 - [x] The złoty/CO₂ slider — `src/lib/schedule.js` takes a `carbon` series and a `carbonPrice` (zł/kg) and minimises `price + carbonPrice × intensity` exactly, still reporting the money and the grams apart; `src/lib/tradeoff.js` maps a slider position to that price, so at 0 the plan follows złoty and at 1 a kilogram is worth as much as the whole price range over the whole carbon range. On the bundled day the plan does not move at any price, because the cheapest quarter-hour (00:00, 424,21 zł/MWh) is also the cleanest (617 g/kWh) — the sentence under the slider says there is nothing to sell. Over 2025 the far end is **6,3 kg for 4,92 zł** a year, and the money-first plan already captures **91%** of the carbon a plan can save (271,7 kg at the evening times, 203,7 planned, 197,4 at the far end); the two extremes differ on **344 of 365 days** at quarter-hour resolution (2025-01-01: cheapest 10:00 at −282,14 zł/MWh and 588,52 g, cleanest 19:30 at 50,36 zł/MWh and 449,14 g) and the plan still barely moves, which is the honest version of a trade-off this data does not have. `test/tradeoff.test.js` pins the hand-computed flip on a built series, the monotonicity over five stops of the year, both ends of the day and the year, and the copy in all three cases
-- [ ] Explanation panel — every placement names the slot it beat and the difference
+- [x] Explanation panel — `src/lib/explain.js` gives one row per placement on the day card, and every row carries a number a reader can check against the chart: the price at the chosen hour against the household's usual one (**463** against **1 323 zł/MWh** for the wash at 06:00 against 19:00), what the cycle costs at each (0,45 against 1,21 zł) and its grams (0,63 against 0,69 kg), the cheapest *other* feasible start it beat (06:15, **0,02 zł** dearer) or — when the connection is what moved it — the window's cheapest start, the appliance standing in it and the detour: the house with a car puts the wash at 06:15 because 06:00 would draw **11,75 kW** on an 11 kW connection with the car and the dishwasher already there, and the detour costs 0,02 zł. The rows sum to the plan's own saving to the grosz, the alternative is chosen on the same objective the search minimised so the slider's dearer-but-cleaner plans are described as such, and `test/explain.test.js` (9 tests) recomputes each named start from the prices and the fuse instead of trusting the module; checked by screenshot at 390 and 1100 px with and without the car, and the day table no longer scrolls sideways at 390 px
 - [ ] Tomorrow view uses the real published curve when it exists and says so when it is a forecast
 
 ## Phase 5 — the submission
 
-- [ ] Design pass — one screen that reads on a 390 px phone, checked by screenshot at 390 and 1100 px
+- [ ] Design pass — one screen that reads on a 390 px phone, checked by screenshot at 390 and 1100 px. The day table was the last thing pushing the page sideways (11 px of scroll at 390 px with the car row); tighter cells fixed it and the page now measures 390 of 390 in all three day-card states, so what is left is the pass itself: the report card's headline and fairness list at 390 px, the chips, and the footer
 - [x] Scale view — `src/lib/scale.js` multiplies the household's own year plan by 1 000, 10 000 or 100 000 and subtracts it from the bundled PSE load year, slot for slot. A hundred thousand flats of four take **203 MW** off the grid at 20:00, when the wash and the dishwasher overlap, against the **20 221 MW** the country draws at that time of day on average — **1,0%** — and move **34,4 GWh** out of the 17:00–21:00 window in the year, 344 kWh each; the heat-pump house with a car takes **923 MW**, **4,6%**, because 7,2 kW of charger leaves the evening. The card also reports what the number is not: the record evening of 2025 peaked at **17:00** (25 211 MW), before these households draw anything, so subtracting their load there would be subtracting zero; the annual mean evening profile peaks at **19:30**, which is where the wash is. `test/scale.test.js` derives the arithmetic on a hand-built day (a thousand households moving 1 kW is 1 MW and 1 MWh), pins the bundled numbers, and checks that the relief scales exactly with the count and that nothing appears from nowhere
 - [x] Deploy to GitHub Pages at a public address and put the link in the README — <https://morawskidotmy.github.io/hh27/>, served from `main` at the repository root with no build step, all eight files the page fetches answer 200 from the live host, and the address is in `README.md`
 - [ ] Record the five-minute demo following the script in `CONCEPT.md`

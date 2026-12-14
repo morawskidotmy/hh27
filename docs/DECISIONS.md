@@ -746,3 +746,57 @@ rather than subtracted from the mix.
 today, and a battery that is charged on a coal-heavy night and discharged at noon is counted as
 clean at noon — the same methodological compromise the file's header already states, and the
 reason the interface calls the number an estimate and never leads with it.
+
+## 2026-12-14 — The explanation names the alternative it beat, on the search's own objective
+
+**Decision.** `src/lib/explain.js` gives the day card one row per placement, and each row states
+three facts: the price at the chosen quarter-hour against the household's usual one and what the
+cycle costs at each; the cheapest *other* start that fits the fuse with the other loads where the
+plan puts them, and how much dearer it is; and, when the window's own cheapest start is what the
+connection rules out, that start, the appliance standing in it and what the detour costs. The
+panel sits under the plan's summary, and its rows add up to that summary's saving to the grosz.
+
+**Why the alternative is not simply "the cheapest hour".** The household's usual time is the one
+the demo reads out loud — 19:00 against 06:00 — and it is what makes the row's saving mean
+something, so it is always named. But "why here and not there" needs a real *there*, and the
+cheapest hour of the window is often where the plan already is. The honest second candidate is
+the best start the household could actually take with the rest of the house where it stands.
+Because the search is a joint optimum, that alternative can never be cheaper than the chosen
+start — if it were, moving that one cycle would beat the plan — so the gap is the price of this
+placement rather than a rounding artefact, and `test/explain.test.js` asserts it on both
+households, recomputing the alternative's cost and its fuse check from the appliances instead of
+from the row.
+
+**Why the objective is the search's, not money.** At a carbon shadow price the search minimises
+`price + carbonPrice × intensity`, so it may choose a start a few grosze dearer and cleaner. A
+panel comparing money alone would then print "beats 00:00 by −0,05 zł", which is a contradiction
+in one line. The alternative is therefore chosen on the same objective, and when the two disagree
+the row says what the slider bought: *tam kosztowałby 0,40 zł zamiast 0,45 zł, ale wyemitowałby
+0,15 kg więcej.* The bundled day has no such case — its plan does not move — so the copy is
+pinned on a hand-built day, the same way the slider's own moved-plan copy is.
+
+**Why the fuse gets its own sentence.** For the flat of four the panel is a price comparison: both
+appliances fit the connection at 06:00 and the row says what the next start would cost. For the
+house with a car the interesting thing is the opposite — 06:00 is the cheapest hour in the window
+and the plan does not use it, because the car is charging there and the wash on top would draw
+11,75 kW on an 11 kW connection. A panel that only compared prices would have shown the plan
+"beating" a start it never considered, and a juror could not tell whether the constraint was real.
+Naming the car makes the constraint checkable, and it is the sentence the demo's *Dlaczego* step
+was written for.
+
+**Rejected.** *A row for every placement in the year plan* — 500 rows is a log, not an
+explanation; the year card keeps its totals and the day card carries the reasoning. *An
+epsilon tie-break that hides a 0,02 zł detour* — the detour is the point, and the row's own
+change carries its sign, so a cycle the plan makes dearer shows `+0,27 zł` in red instead of
+pretending every appliance gained. *Showing the alternative on the chart as a second band* — the
+chart already carries the usual times in red and the plan in the appliance's colour; a third
+marker per appliance would turn a readable curve into a legend exercise. *Recomputing the whole
+plan with the fuse removed to name "the hour the fuse cost"* — the row's own window and the
+other placements are what the search actually saw, and a second solve would describe a household
+the plan never faced.
+
+**Cost.** The panel explains the day and not the year, and its fuse sentence names the appliances
+in the blocked quarter-hour even when the binding one is the sum of them plus the background —
+the number in the same sentence (11,75 kW against 11) is what makes that honest. The rows are
+computed on every slider move, which is one scan of about sixty starts per appliance and does not
+show up against the 40 ms a changed answer already costs.

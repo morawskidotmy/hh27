@@ -28,7 +28,7 @@ npm run dev     # http://localhost:5173
 ## Test it
 
 ```bash
-npm test        # node --test, 176 tests, a few seconds
+npm test        # node --test, 185 tests, a few seconds
 npm run audit   # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
 npm run plan    # a year of cycles placed under a deadline and the household's fuse
@@ -116,6 +116,16 @@ prices that year under every tariff of the operator the household is on:
   extremes differ on 344 of 365 days at quarter-hour resolution — 2025-01-01 is cheapest at
   10:00 and cleanest at 19:30 — and the plan still barely moves, because a cycle needs two
   hours and the hours it can take are mostly cheap and clean together;
+- **the explanation under the plan, and it is a number a reader can check**: `src/lib/explain.js`
+  gives one card per appliance — the price at the chosen quarter-hour against the household's
+  usual one (**463** against **1 323 zł/MWh** for the wash at 06:00 against 19:00), what the
+  cycle costs at each (0,45 against 1,21 zł) and what it emits (0,63 against 0,69 kg), then the
+  cheapest *other* start that fits the connection, 06:15, **0,02 zł** dearer. With a car in the
+  answers the row changes shape: 06:00 is the cheapest hour in the wash's window and the plan
+  does not use it, because the car is charging there and the wash on top would draw **11,75 kW**
+  on an 11 kW connection — so the row names the car and prices the detour at 0,02 zł. The rows
+  add up to the plan's saving to the grosz, and the alternative is chosen on the same objective
+  the search minimised, so a slider that buys grams with grosze is described as exactly that;
 - **the scale view**: the same plan repeated across the country, on the real national load curve.
   A hundred thousand flats of four take **203 MW** off the grid at 20:00, when the wash and the
   dishwasher overlap, against the **20 221 MW** the country draws at that time of day on average —
@@ -176,6 +186,7 @@ src/lib/load.js       the national load year, same codec under its own column
 src/lib/carbon.js     the fuel factors, the method, and one quarter-hour's intensity
 src/lib/schedule.js   cycles, windows, the fuse, and an exact constrained search
 src/lib/tradeoff.js   the złoty/CO₂ shadow price, the slider, and the sentence under it
+src/lib/explain.js    why each appliance stands where the plan puts it, and what it beat
 src/lib/plan-year.js  365 days of cycles at the usual times and at the planned ones
 src/lib/scale.js      the same plan in a thousand households, on the national load curve
 src/lib/profile.js    the eight questions, and a year of quarter-hours from them
