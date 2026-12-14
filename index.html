@@ -115,11 +115,27 @@
         <p id="plan-year" class="fineprint plan-year"></p>
       </section>
 
+      <section class="card" id="scale-card" aria-labelledby="scale-title">
+        <h2 id="scale-title">Skala</h2>
+        <p class="fineprint" id="scale-intro"></p>
+        <div class="scale-controls">
+          <label class="field scale-field" for="scale-slider">
+            <span>Gospodarstw jak to: <strong id="scale-count">100 000</strong></span>
+            <input id="scale-slider" type="range" min="0" max="2" step="1" value="2" />
+          </label>
+          <div class="scale-ticks" aria-hidden="true">
+            <span>1 000</span><span>10 000</span><span>100 000</span>
+          </div>
+        </div>
+        <div id="scale-stats" class="stats"></div>
+        <p class="fineprint" id="scale-note"></p>
+      </section>
+
       <footer class="footer">
         <p>
           Wersja rozwojowa. Raport liczy taryfy regulowane i umowę z ceną dynamiczną na roku
-          2025 z PSE, a plan dnia i roku pilnuje terminu i wspólnego bezpiecznika. Prognoza
-          i widok skali są w planie.
+          2025 z PSE, plan dnia i roku pilnuje terminu i wspólnego bezpiecznika, a widok skali
+          dzieli ten plan przez prawdziwe krajowe zapotrzebowanie. Prognoza na jutro jest w planie.
         </p>
         <p class="sources">
           Dane: PSE — ceny dnia następnego (RCE) i zapotrzebowanie KSE,

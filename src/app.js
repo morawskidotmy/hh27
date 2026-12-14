@@ -1,9 +1,11 @@
 import { CURRENT_GROUPS, auditFor, fairnessFor, tariffName } from './lib/audit.js';
 import { parseCarbonCsv } from './lib/carbon.js';
 import { kwh, money, num, zlPerMwh } from './lib/format.js';
+import { parseLoadCsv } from './lib/load.js';
 import { billPlanYear, planYearFor } from './lib/plan-year.js';
 import { DEFAULT_ANSWERS, QUESTIONS, profileYear } from './lib/profile.js';
 import { priceStats, slotLabel } from './lib/prices.js';
+import { scaleFor } from './lib/scale.js';
 import { APPLIANCES, NAIVE_TIMES, connectionKw, planDay, planFixed } from './lib/schedule.js';
 import { parsePriceCsv } from './lib/series.js';
 import { resolveTariffs } from './lib/tariff.js';
@@ -11,17 +13,20 @@ import { localDateKey } from './lib/warsaw.js';
 
 /**
  * The one page: the questionnaire and the year report, then the plan for a real
- * day as the second half of the argument.
+ * day, then the same plan multiplied across the country.
  *
  * Two costs shape this file. The profile is 35 040 quarter-hours and the audit
  * prices it under three tariffs, so everything runs on the cached calendar in
  * `src/lib/calendar.js` and takes about 150 ms. The fairness panel prices eight
- * more households, which is another third of a second, and the year plan walks
- * 365 days, so both are computed after the report has painted and cached per
- * operator.
+ * more households, which is another third of a second, the year plan walks 365
+ * days, and the scale view needs the 316 kB national load year, so all three are
+ * computed or fetched after the report has painted.
  */
 
 const NAIVE_COLOR = '#f87171';
+
+/** The counts the scale view offers: a village, a town, a city. */
+const SCALE_COUNTS = [1_000, 10_000, 100_000];
 
 /** One colour per appliance, so overlapping windows stay distinguishable. */
 const APPLIANCE_COLORS = { washing: '#34d399', dishwasher: '#22d3ee', ev: '#a78bfa' };
@@ -33,11 +38,13 @@ const state = {
   terms: null,
   carbon: null,
   priceYear: null,
+  load: null,
   timeline: profileYear(),
   answers: { ...DEFAULT_ANSWERS, appliances: [...DEFAULT_ANSWERS.appliances] },
   operatorId: 'tauron',
   currentGroup: 'G11',
   phases: 'singlePhase',
+  scaleHouseholds: 100_000,
   audit: null,
   fairness: null,
   fairnessKey: null,
@@ -74,7 +81,13 @@ async function boot() {
   renderQuestionnaire();
   renderBasis();
   renderDay();
+  renderScaleControls();
   update();
+
+  // The scale card is the last thing on the page and the national load year is
+  // 316 kB, so it is fetched after the report has painted rather than held in
+  // front of the first number.
+  setTimeout(loadNationalLoad, 200);
 
   let resizeTimer;
   addEventListener('resize', () => {
@@ -575,6 +588,7 @@ function renderPlanYear() {
 
   if (plan.loads.length === 0) {
     el('plan-year').textContent = 'Bez pralki, zmywarki i auta nie ma czego przesuwać — plan w roku nie istnieje.';
+    renderScale();
     return;
   }
 
@@ -607,6 +621,141 @@ function renderPlanYear() {
   }
 
   el('plan-year').textContent = parts.join(' ');
+  renderScale();
+}
+
+/* -------------------------------------------------------------------- scale */
+
+/**
+ * The scale card's slider: a thousand, ten thousand or a hundred thousand
+ * households like the one on screen. The value is an index because the counts
+ * are three stops rather than a range, so `aria-valuetext` carries the number a
+ * screen reader would otherwise announce as "two".
+ */
+function renderScaleControls() {
+  const slider = /** @type {HTMLInputElement} */ (el('scale-slider'));
+  const index = SCALE_COUNTS.indexOf(state.scaleHouseholds);
+  slider.value = String(index < 0 ? SCALE_COUNTS.length - 1 : index);
+  setScaleCount(state.scaleHouseholds);
+
+  slider.addEventListener('input', () => {
+    state.scaleHouseholds = SCALE_COUNTS[Number(slider.value)] ?? SCALE_COUNTS[SCALE_COUNTS.length - 1];
+    setScaleCount(state.scaleHouseholds);
+    renderScale();
+  });
+}
+
+function setScaleCount(count) {
+  const label = `${num(count)} gospodarstw`;
+  el('scale-count').textContent = num(count);
+  el('scale-slider').setAttribute('aria-valuetext', label);
+}
+
+/**
+ * A share of something, in per cent: one decimal once it is worth a per cent,
+ * two below, so a thousand households does not read as "0%".
+ *
+ * @param {number} fraction
+ * @returns {string}
+ */
+function share(fraction) {
+  const value = fraction * 100;
+  return `${(value >= 1 ? value.toFixed(1) : value.toFixed(2)).replace('.', ',')}%`;
+}
+
+/**
+ * Energy with the unit that keeps the number readable: 344 MWh, 34,4 GWh.
+ *
+ * @param {number} mwh
+ * @returns {string}
+ */
+function energy(mwh) {
+  return mwh >= 1000 ? `${num(Math.round(mwh / 100) / 10)} GWh` : `${num(Math.round(mwh))} MWh`;
+}
+
+/**
+ * The national load year, fetched once. Until it arrives the card says so
+ * instead of showing a number it cannot divide.
+ */
+async function loadNationalLoad() {
+  try {
+    const text = await fetch('./src/data/load-2025.csv').then((response) => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.text();
+    });
+    state.load = parseLoadCsv(text);
+    renderScale();
+  } catch (error) {
+    el('scale-note').textContent = `Nie udało się wczytać krajowego zapotrzebowania: ${error.message}.`;
+  }
+}
+
+/**
+ * What the plan on screen takes off the grid when a thousand, or a hundred
+ * thousand, households run it. Every figure is computed by `src/lib/scale.js`
+ * from the same plan and the same national curve, and the note under it says
+ * what the number is not: a forecast of the Polish system.
+ */
+function renderScale() {
+  const intro = el('scale-intro');
+  const stats = el('scale-stats');
+  const note = el('scale-note');
+
+  if (state.load === null || state.planYear === null) {
+    intro.textContent =
+      'Ile z wieczoru zdejmuje nie jedna pralka, a tysiąc — liczone na prawdziwej krajowej krzywej zapotrzebowania PSE.';
+    stats.innerHTML = '';
+    note.textContent = state.load === null ? 'Wczytuję krajowe zapotrzebowanie…' : '';
+    return;
+  }
+
+  const plan = state.planYear.plan;
+  if (plan.loads.length === 0) {
+    el('scale-slider').disabled = true;
+    intro.textContent = '';
+    stats.innerHTML = '';
+    note.textContent = 'Bez pralki, zmywarki i auta nie ma czego przesuwać, więc nie ma czego skalować.';
+    return;
+  }
+  el('scale-slider').disabled = false;
+
+  const scale = scaleFor({ plan, load: state.load, timeline: state.timeline, households: state.scaleHouseholds });
+  const hour = `${String(Math.floor(scale.relief.minutes / 60)).padStart(2, '0')}:${String(scale.relief.minutes % 60).padStart(2, '0')}`;
+  const recordHour = `${String(Math.floor(scale.record.minutes / 60)).padStart(2, '0')}:${String(scale.record.minutes % 60).padStart(2, '0')}`;
+  const perHousehold = Math.round((scale.eveningMwh * 1000) / scale.households);
+
+  intro.textContent =
+    `Ten sam plan w ${num(scale.households)} gospodarstwach naraz, na krajowej krzywej zapotrzebowania PSE z 2025 roku.`;
+
+  stats.innerHTML = `
+    <div class="stat stat-accent">
+      <span class="stat-label">Największa chwilowa ulga</span>
+      <strong>−${num(scale.relief.mw >= 100 ? Math.round(scale.relief.mw) : Math.round(scale.relief.mw * 10) / 10)} MW</strong>
+      <span class="stat-note">o ${hour}, gdy kraj zużywa przeciętnie ${num(Math.round(scale.relief.meanLoadMw))} MW — ${share(
+        scale.relief.share,
+      )}</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">Z wieczora 17:00–21:00</span>
+      <strong>${energy(scale.eveningMwh)}</strong>
+      <span class="stat-note">w ciągu roku, ${kwh(perHousehold)} na gospodarstwo</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">Skala</span>
+      <strong>${share(scale.shareOfPoland)}</strong>
+      <span class="stat-note">gospodarstw w Polsce (ok. 15 mln)</span>
+    </div>
+  `;
+
+  const record =
+    Math.abs(scale.recordReliefMw) < 0.05
+      ? `Krajowy szczyt 2025 wypadł o ${recordHour} (${num(Math.round(scale.record.mw))} MW) i te plany go nie obniżają — o tej godzinie te gospodarstwa nie pobierają prądu elastycznego.`
+      : `Krajowy szczyt 2025 wypadł o ${recordHour} (${num(Math.round(scale.record.mw))} MW) i te plany zdejmują z niego ${num(
+          Math.round(scale.recordReliefMw),
+        )} MW.`;
+
+  note.textContent =
+    `${record} To symulacja: reszta kraju stoi w miejscu, a przy takiej skali cena i emisje w nocy też by się przesunęły.`;
 }
 
 function renderChart(naive, planned, appliances) {

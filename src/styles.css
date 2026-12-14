@@ -286,6 +286,31 @@ table.plan tbody th {
   color: var(--muted);
 }
 
+.scale-controls {
+  margin: 14px 0 16px;
+  max-width: 520px;
+}
+
+.scale-field strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.scale-field input[type='range'] {
+  width: 100%;
+  margin: 10px 0 0;
+  accent-color: var(--amber);
+}
+
+.scale-ticks {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 2px;
+  font-size: 0.72rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .footer p {
   margin: 0;
   font-size: 0.8rem;
