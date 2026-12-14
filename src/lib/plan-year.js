@@ -275,7 +275,9 @@ function usualStarts(measured, calendar, loads) {
  * @param {{startUtc: number, values: number[]}} input.prices
  * @param {{startUtc: number, stepMinutes: number, slots?: number}} input.timeline
  * @param {number} [input.fuseKw]           default: the connection the answers imply
- * @param {Record<string, string>} [input.naiveTimes]
+ * @param {Record<string, string>|null} [input.naiveTimes] where the household runs
+ *   each cycle without a plan, default `NAIVE_TIMES`; `backgroundYear`'s `hours`
+ *   puts a metered household's own habits here
  * @param {{startUtc: number, values: number[]}|null} [input.carbon] the carbon year, for the second axis
  * @param {number} [input.carbonPrice]      zł per kg CO2eq the plan is willing to pay
  * @param {number[]|null} [input.objective] PLN/MWh per slot the search minimises, default `prices`
@@ -287,13 +289,17 @@ export function planYearFor({
   prices,
   timeline,
   fuseKw = null,
-  naiveTimes = NAIVE_TIMES,
+  naiveTimes = null,
   carbon = null,
   carbonPrice = 0,
   objective = null,
   background = null,
 }) {
   const answers = normalizeAnswers(input);
+  // The household's usual times, which every saving is measured against. From
+  // the answers they are the model's evening; a household that uploaded a meter
+  // has its own, and `backgroundYear` already found them.
+  const times = naiveTimes ?? NAIVE_TIMES;
   // The house without its flexible loads: what the plan cannot move. From the
   // answers, or — when the household uploaded a meter — from its own year with
   // the cycles taken out (`backgroundYear`), so a metered fuse is checked
@@ -350,7 +356,7 @@ export function planYearFor({
         shape: loadShape(appliance),
         first: window.first,
         last: window.last,
-        naiveStart: slotAtOrAfter(calendar.minutes, start, end, minuteOf(naiveTimes[load.id] ?? appliance.earliest)),
+        naiveStart: slotAtOrAfter(calendar.minutes, start, end, minuteOf(times[load.id] ?? appliance.earliest)),
       });
     }
     if (today.length === 0) continue;
@@ -553,6 +559,7 @@ function cycleOn(d, cycles, days) {
  * @param {{startUtc: number, values: number[]} | null} [input.compass] the compass year, for a G14dynamic option
  * @param {number} [input.fuseKw]
  * @param {number[]|null} [input.background] kWh per slot the plan cannot move, default the model's
+ * @param {Record<string, string>|null} [input.naiveTimes] the household's usual hours, default the model's
  * @returns {{rows: {option: import('./tariff.js').TariffOption, plan: PlanYear, objective: number[]|null, naive: number, planned: number, saving: number, savingOnExchange: number}[]}}
  */
 export function planYearForOptions({
@@ -565,9 +572,10 @@ export function planYearForOptions({
   compass = null,
   fuseKw = null,
   background = null,
+  naiveTimes = null,
 }) {
   const slots = prices.values.length;
-  const exchange = planYearFor({ answers, prices, timeline, fuseKw, background });
+  const exchange = planYearFor({ answers, prices, timeline, fuseKw, background, naiveTimes });
   const rows = options.map((option) => {
     const zones = zonesFor(option, timeline, slots, compass);
     const marginal = marginalPricesFor(option, terms, timeline, { slots, zones, index: prices.values });
@@ -578,7 +586,7 @@ export function planYearForOptions({
     // plan instead, which is the plan the day card draws, the one the scale view
     // counts, and the one the next offer would pay for.
     const objective = marginal.some((price) => price !== marginal[0]) ? marginal : null;
-    const plan = objective === null ? exchange : planYearFor({ answers, prices, timeline, fuseKw, objective, background });
+    const plan = objective === null ? exchange : planYearFor({ answers, prices, timeline, fuseKw, objective, background, naiveTimes });
     const settings = { phases, zones, ...(option.indexEnergy === undefined ? {} : { index: prices.values }) };
     const naive = billFor(plan.naive.kwhPerSlot, timeline, option, terms, settings).gross;
     const planned = billFor(plan.planned.kwhPerSlot, timeline, option, terms, settings).gross;
@@ -606,13 +614,27 @@ export function planYearForOptions({
  * @param {number|null} [input.premium] what the dynamic contract costs above the current tariff at unchanged habits, null without one
  * @param {{cheapest: PlanYear, savedKg: number, extraCost: number}|null} [input.trade]
  * @param {boolean} [input.metered] true when the fuse was checked against the household's own meter
+ * @param {Record<string, string>|null} [input.naiveHours] the hours the meter shows the
+ *   household running each cycle, null without a meter
  * @returns {string}
  */
-export function describePlanYear({ plan, rows, current, premium = null, trade = null, metered = false }) {
+export function describePlanYear({ plan, rows, current, premium = null, trade = null, metered = false, naiveHours = null }) {
   const plural = { washing: 'praniach', dishwasher: 'cyklach zmywarki', ev: 'ładowaniach' };
+  const names = { washing: 'pralka', dishwasher: 'zmywarka', ev: 'auto' };
   const counts = plan.loads.map((load) => `${load.cycles} ${plural[load.id] ?? 'cykli'}`);
   const list = counts.length === 1 ? counts[0] : `${counts.slice(0, -1).join(', ')} i ${counts[counts.length - 1]}`;
   const parts = [`W całym roku 2025 plan przenosi ${kwhText(Math.round(plan.planned.kwh))} w ${list}.`];
+
+  // The baseline every saving is measured against. Without a meter it is the
+  // model's evening, which the copy names; with one it is the household's own
+  // hours, and a reader who knows their own week can check them.
+  const usual = (naiveHours ?? null) === null ? null : Object.entries(naiveHours)
+    .map(([id, at]) => `${names[id] ?? id} o ${at}`)
+    .join(', ');
+  if (usual !== null && usual !== '') {
+    parts.push(`Bez planu kładę cykle tam, gdzie pokazuje je Twój licznik: ${usual}.`);
+  }
+  const baselineWord = usual === null || usual === '' ? 'wieczorem' : 'o zwykłych godzinach';
 
   const dynamic = rows.find(
     (row) => row.option.indexEnergy !== undefined && row.option.networkGroup === current.option.group,
@@ -670,7 +692,7 @@ export function describePlanYear({ plan, rows, current, premium = null, trade = 
           ? ` i jest o ${money(-trade.extraCost)} tańszy w cenie energii`
           : ' i nic nie kosztuje w cenie energii';
     parts.push(
-      `Emisja elastycznych cykli spada z ${grams(trade.cheapest.naive.carbonKg)} wieczorem do ${grams(
+      `Emisja elastycznych cykli spada z ${grams(trade.cheapest.naive.carbonKg)} ${baselineWord} do ${grams(
         trade.cheapest.planned.carbonKg,
       )} przy najtańszym planie; przesunięcie go na najczystsze godziny oszczędza jeszcze ${grams(
         trade.savedKg,

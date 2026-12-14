@@ -171,11 +171,11 @@ export function describeTradeoff(trade, label = slotLabel) {
  *   cyclesMoved: number,
  * }}
  */
-export function planYearTradeoff({ answers, prices, carbon, timeline, fuseKw = null, objective = null, background = null }) {
+export function planYearTradeoff({ answers, prices, carbon, timeline, fuseKw = null, objective = null, background = null, naiveTimes = null }) {
   const carbonPrice = carbonShadowPrice(1, { prices: prices.values, carbon: carbon.values });
-  const cheapest = planYearFor({ answers, prices, carbon, timeline, fuseKw, objective, background, carbonPrice: 0 });
+  const cheapest = planYearFor({ answers, prices, carbon, timeline, fuseKw, objective, background, naiveTimes, carbonPrice: 0 });
   const cleanest =
-    carbonPrice === 0 ? cheapest : planYearFor({ answers, prices, carbon, timeline, fuseKw, objective, background, carbonPrice });
+    carbonPrice === 0 ? cheapest : planYearFor({ answers, prices, carbon, timeline, fuseKw, objective, background, naiveTimes, carbonPrice });
 
   // A cycle counts as moved when it starts in a different slot on its day.
   let cyclesMoved = 0;

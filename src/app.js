@@ -1345,10 +1345,11 @@ function renderPlan() {
   const fuseKw = connectionKw(audit.answers);
   // The background the plan cannot move, in kW: the forecast for this day, not
   // the year's mean day, on the day's own clock. `renderForecast` prints it and
-  // the error behind it.
-  const { baselineKw } = backgroundForDay();
+  // the error behind it. Its `hours` are the household's own, when a meter said
+  // them, so the arm the card measures against is that household's day.
+  const { baselineKw, background } = backgroundForDay();
   const baseline = baselineKw;
-  const naive = planFixed(prices, NAIVE_TIMES, appliances, { baseline, carbon: carbonDay, clock });
+  const naive = planFixed(prices, background.hours ?? NAIVE_TIMES, appliances, { baseline, carbon: carbonDay, clock });
 
   el('empty').hidden = appliances.length > 0;
   if (appliances.length === 0) {
@@ -1466,11 +1467,15 @@ function renderPlan() {
     ? `<div class="saving"><span class="stat-label">Tego dnia</span><strong>${money(0)}</strong><span class="stat-note">jedna cena</span></div>`
     : `<div class="saving"><span class="stat-label">Tego dnia</span><strong>−${money(saving)}</strong><span class="stat-note">${percent}% mniej</span></div>`;
 
+  // The baseline is the household's own day when a meter said when it runs the
+  // wash, so the label cannot call it the evening.
+  const baselineLabel = state.meter === null ? 'Wieczorem, bez planu' : 'Bez planu';
+
   const carbonRow =
     savedKg === null
       ? ''
       : `<div class="summary-row summary-carbon">
-      <div><span class="stat-label">CO₂ wieczorem</span><strong>${carbon(naive.carbonKg)}</strong></div>
+      <div><span class="stat-label">CO₂ ${state.meter === null ? 'wieczorem' : 'bez planu'}</span><strong>${carbon(naive.carbonKg)}</strong></div>
       <div class="arrow" aria-hidden="true">→</div>
       <div><span class="stat-label">CO₂ z planem</span><strong>${carbon(planned.carbonKg)}</strong></div>
       <div class="saving"><span class="stat-label">Tego dnia</span><strong>−${carbon(savedKg)}</strong><span class="stat-note">${carbonPercent}% mniej</span></div>
@@ -1478,7 +1483,7 @@ function renderPlan() {
 
   el('summary').innerHTML = `
     <div class="summary-row">
-      <div><span class="stat-label">Wieczorem, bez planu</span><strong>${money(naive.cost)}</strong></div>
+      <div><span class="stat-label">${baselineLabel}</span><strong>${money(naive.cost)}</strong></div>
       <div class="arrow" aria-hidden="true">→</div>
       <div><span class="stat-label">Z planem</span><strong>${money(planned.cost)}</strong></div>
       ${savingCell}
@@ -1517,8 +1522,10 @@ function refreshPlanYear() {
     // The fuse is checked against the same background the day card forecasts: the
     // answers' model, or the household's own year with the plan's cycles taken
     // out. One array for every row, so a metered household's plan is priced and
-    // constrained by the house it measured.
-    const { kwhPerSlot: background } = backgroundYear({
+    // constrained by the house it measured — and its usual hours travel with the
+    // array, so "bez planu" is the year the meter measured rather than the model's
+    // evening.
+    const { kwhPerSlot: background, hours } = backgroundYear({
       answers: state.answers,
       timeline: state.timeline,
       measured: state.audit?.measuredYear?.kwhPerSlot ?? null,
@@ -1532,6 +1539,7 @@ function refreshPlanYear() {
       phases: state.phases,
       compass: state.compass,
       background,
+      naiveTimes: hours,
     });
     const currentOption = state.audit.rows.find((row) => row.isCurrent)?.option;
     const current = rows.find((row) => row.option.id === currentOption?.id) ?? rows[0];
@@ -1545,15 +1553,16 @@ function refreshPlanYear() {
       timeline: state.timeline,
       objective: current.objective,
       background,
+      naiveTimes: hours,
     });
-    state.planYear = { plan: current.plan, current, rows, trade };
+    state.planYear = { plan: current.plan, current, rows, trade, hours };
     state.planYearKey = key;
     renderPlanYear();
   }, 60);
 }
 
 function renderPlanYear() {
-  const { plan, current, rows, trade } = state.planYear;
+  const { plan, current, rows, trade, hours } = state.planYear;
 
   if (plan.loads.length === 0) {
     el('plan-year').textContent = 'Bez pralki, zmywarki i auta nie ma czego przesuwać — plan w roku nie istnieje.';
@@ -1569,6 +1578,7 @@ function renderPlanYear() {
     premium: audit.dynamic === null ? null : audit.dynamic.bill.gross - audit.current.bill.gross,
     trade,
     metered: state.meter !== null,
+    naiveHours: hours,
   });
   renderScale();
 }

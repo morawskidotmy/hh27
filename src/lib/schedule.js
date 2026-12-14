@@ -54,7 +54,9 @@ export const APPLIANCES = [
 /**
  * The times a household without a plan tends to use: the wash after dinner, the
  * dishwasher after that, the car as soon as it comes home. This is the arm every
- * saving is measured against, and the one the audit keeps fixed.
+ * saving is measured against for a household known only from its answers, and the
+ * one the audit keeps fixed. A household that uploaded a meter replaces it with
+ * the hours the meter shows (`backgroundYear(...).hours`).
  *
  * @type {Record<string, string>}
  */
@@ -456,9 +458,14 @@ export function planDay(prices, appliances = APPLIANCES, options = {}) {
 
 /**
  * The same loads at the times a household actually uses, which is the arm every
- * saving is measured against. No fuse is enforced: the usual evening is the
- * status quo, and whether it fits the connection is a finding, not a constraint
+ * saving is measured against. No fuse is enforced: the usual times are the
+ * status quo, and whether they fit the connection is a finding, not a constraint
  * the household already obeys.
+ *
+ * `times` is `NAIVE_TIMES` for a household known only from its answers, and
+ * `backgroundYear(...).hours` for one that uploaded a meter — there the
+ * household's own hours are known, and they are what a saving has to be
+ * measured against.
  *
  * @param {number[]} prices
  * @param {Record<string, string>} times appliance id -> "HH:MM"

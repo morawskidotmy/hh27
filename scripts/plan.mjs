@@ -88,12 +88,14 @@ const { kwhPerSlot: background, hours } = backgroundYear({
   measured: audit.measuredYear === null ? null : audit.measuredYear.kwhPerSlot,
 });
 // Every tariff is planned on its own marginal price, so each row is the best that
-// offer can do rather than the same plan read against a different bill.
-const { rows } = planYearForOptions({ answers, prices, options: mine, terms, timeline, phases, compass, fuseKw, background });
+// offer can do rather than the same plan read against a different bill. The
+// household's usual hours come with the background, so a metered plan is measured
+// against the year the meter measured rather than the model's evening.
+const { rows } = planYearForOptions({ answers, prices, options: mine, terms, timeline, phases, compass, fuseKw, background, naiveTimes: hours });
 const current = rows.find((row) => row.option.group === audit.currentGroup && row.option.indexEnergy === undefined) ?? rows[0];
 const plan = current.plan;
 const objective = marginalPricesFor(current.option, terms, timeline, { index: prices.values, compass });
-const trade = planYearTradeoff({ answers, prices, carbon, timeline, fuseKw, objective, background });
+const trade = planYearTradeoff({ answers, prices, carbon, timeline, fuseKw, objective, background, naiveTimes: hours });
 const totalCycles = plan.loads.reduce((sum, load) => sum + load.cycles, 0);
 
 console.log(`Plan na rok ${localDateKey(timeline.startUtc).slice(0, 4)}, ceny PSE co kwadrans, ${plan.days} dni.`);
@@ -129,13 +131,18 @@ console.log(`\nBez planu: ${violations(plan.naive)}.`);
 console.log(`Z planem:  ${violations(plan.planned)}.`);
 if (plan.infeasibleDays > 0) console.log(`Dni bez wykonalnego planu: ${plan.infeasibleDays}.`);
 
-// The second objective: the same cycles, counted in grams of the day's mix.
-if (plan.naive.carbonKg !== null) {
-  const savedKg = plan.naive.carbonKg - plan.planned.carbonKg;
-  const share = plan.naive.carbonKg > 0 ? (savedKg / plan.naive.carbonKg) * 100 : 0;
+// The second objective: the same cycles, counted in grams of the day's mix. The
+// carbon arm is the one that carries the year, and its baseline is the same
+// household the money above is measured against — the model's evening, or the
+// hours a meter shows.
+const carbonPlan = trade.cheapest;
+if (carbonPlan.naive.carbonKg !== null) {
+  const savedKg = carbonPlan.naive.carbonKg - carbonPlan.planned.carbonKg;
+  const share = carbonPlan.naive.carbonKg > 0 ? (savedKg / carbonPlan.naive.carbonKg) * 100 : 0;
+  const baseline = usual === '' ? 'wieczorem' : 'o zwykłych godzinach';
   console.log(
-    `Emisja cykli (szacunek z miksu wytwórczego): ${kg(plan.naive.carbonKg)} wieczorem, ` +
-      `${kg(plan.planned.carbonKg)} z planem — ${kg(savedKg)} mniej, ${whole(share)}%.`,
+    `Emisja cykli (szacunek z miksu wytwórczego): ${kg(carbonPlan.naive.carbonKg)} ${baseline}, ` +
+      `${kg(carbonPlan.planned.carbonKg)} z planem — ${kg(savedKg)} mniej, ${whole(share)}%.`,
   );
 }
 
