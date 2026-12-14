@@ -626,6 +626,15 @@ table.tariffs tr.row-current {
     display: none;
   }
 
+  /* A household that uses 10 MWh has five-digit bills, and the nowrap number
+     cells then push the table past a 390 px screen. Tighter cells pay for it
+     without dropping a column. */
+  table.tariffs th,
+  table.tariffs td {
+    padding-left: 5px;
+    padding-right: 5px;
+  }
+
   table.tariffs td.col-number {
     font-size: 0.88rem;
   }
