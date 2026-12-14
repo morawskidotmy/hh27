@@ -3,16 +3,14 @@
 The backlog the loop executes, in order. One item per iteration unless an item is trivial.
 Every item ends with something checkable — a command, a number, or a rendered screen.
 
-**Next three:** the day card on a roof (a household with panels has its day planned on the tariff's
-price alone, so on a flat day the card says *przesuwanie nic nie zmienia* while the year plan moves
-the same cycles into the sun; it needs the day's own production, an effective price the chart can
-explain and a *why* row that names the roof) · the day card's sparkline hour marks at the day's own
-quarter-hours (five fixed labels
-sit under bars that are the day's own length, so on a 92- or 100-slot day a mark is up to 3% of the
-width from its slot) · the metered plan's flexible energy (the cycles laid on a measured background
-are still `flexibleLoads(answers)`, so a household that washes twice as often as the model says moves
-380 kWh of a measured 520). Then the human work: record the five-minute demo from `docs/DEMO.md`, register the
-team by 28 December and fill the submission form.
+**Next three:** the metered plan's flexible energy (the cycles laid on a measured background are still
+`flexibleLoads(answers)`, so a household that washes twice as often as the model says moves 380 kWh of
+a measured 520) · the roof's free allowance in the search (a slot is discounted by the share of the
+wash's peak the surplus covers, so two cycles in one sunny quarter-hour are both treated as free while
+the bill nets it; the placements can be a few grosze off) · the day card's sparkline hour marks at the
+day's own quarter-hours (five fixed labels sit under bars that are the day's own length, so on a 92- or
+100-slot day a mark is up to 3% of the width from its slot). Then the human work: record the five-minute
+demo from `docs/DEMO.md`, register the team by 28 December and fill the submission form.
 
 ## Where the project is
 
@@ -347,6 +345,37 @@ they part.
   for the flat of four with 6 kWp and without, no console errors and no sideways scroll, and the
   demo's 41 figures are unchanged because the demo house has no panels. `npm test` is 300 tests.
 
+- [x] The day card plans on the roof — `src/lib/roofday.js` turns a household's panels into the price
+  of a flexible kilowatt-hour, so the card that told a prosumer *przesuwanie nic nie zmienia* now
+  moves the wash into the sun. `pvProductionFor` in `profile.js` gives the model's production for one
+  local day — a slot is its hour's solar weight times `pvKwp × 1 000 kWh` over the year's weight, so a
+  day is the month's share of the annual yield shaped by the same clear-sky bell, and a year of days
+  sums to exactly the yield the year model assumes; `modelSurplusDay` reads the model's own surplus
+  (`pvSurplusKwh`, production less the background's draw) at the plan's month and day type, which is
+  the resolution the model was written at; `roofedPrices` discounts a quarter-hour by the share of the
+  wash's peak (0,5 kWh) the surplus covers — the rule `plan-year.js` kept privately and now imports, so
+  the year and the day cannot drift. `dayTariffFor` takes the roof and returns the discounted series
+  as `prices` beside `tariffPrices`, the curve's caption says `po odjęciu dachu`, the stats read
+  `Najtaniej z dachem`, and a green line names the window (`Dach daje 1,59 kWh nadzwyżki między 09:00 a
+  15:00`); a roof that produces only what the house uses gets a muted sentence instead, and a household
+  without panels gets no line at all. The money is computed on the placements, not on the discount:
+  `billRoofed` shares each quarter-hour's surplus between the cycles drawing in it, so two cycles in
+  one sunny quarter-hour pay for 1,4 kWh, not 0,9 — the exact figure the per-cycle credit would have
+  overstated by half a day's saving. On the bundled Sunday the flat of four with 6 kWp on G11 moves its
+  wash and dishwasher from 19:00/20:00 to 11:00 for **1,50 → 0,89 zł**, **0,61 zł** a day; on the G12w
+  the report recommends for that roof, **0,97 → 0,58 zł** (41%), with **0,78 of the 1,9 kWh** the cycles
+  carry covered. A heat-pump house with a car and 10 kWp has only **0,43 kWh** spare in December, so its
+  plan stays on the tariff's off-peak and the card says why. The `why` rows name the roof (`Dach
+  pokrywa 0,36 kWh z 0,9 kWh o 11:00`) and still add up to the saving to the grosz; the pass also fixed
+  the `blocked` row, which claimed *the fuse took the hour* whenever the plan's start was not the
+  individually cheapest — a joint optimum the roof makes common. `npm run tomorrow -- --pv 6` prints
+  the same card from the terminal. `test/roofday.test.js` (11 tests) pins the annual yield, the
+  seasonal bell, the 92/100-slot days, the model's resolution, the shared surplus, the three sentences
+  and the December window; `test/explain.test.js` and `test/daytariff.test.js` pin the roofed rows and
+  the priced day, and `npm test` is 314 tests. Checked in Chromium at 390 and 1100 px for 6 kWp, 10 kWp,
+  a house whose roof gives nothing and a household without panels: no console errors, no sideways
+  scroll, and the demo's 41 figures unchanged because the demo house has no panels.
+
 ## Phase 5 — the submission
 
 - [x] Design pass — the report comes first on a phone and the questions after it (DOM order, with `grid-template-areas` at 980 px keeping the wide layout), because at 390 px the number the product exists for began **1 998 px** down and now begins at **316 px**; the form carries `#live-result`, a strip with the cheapest tariff and what the switch is worth, pinned to the top of its card below 980 px and clipped to a pixel above it, so the same figure is the page's polite live region at both widths; the report prints the house it describes (`describeHousehold`: `4 osoby · mieszkanie · ciepło systemowe · płyta elektryczna · pralka i zmywarka`); the tariff table keeps every column down to 320 px (badge under the name and figures a size smaller below 360 px, where the document now measures **320 of 320** instead of scrolling 37 px sideways); keyboard focus is a 2 px amber ring on the chip pill rather than on the 13 px radio inside it; the day switch is a 44 px pill instead of a 22 px phrase; the day's prices set their unit smaller so `1 840 zł/MWh` stays on one line, and the peak-to-trough ratio prints `3,7×` with a Polish comma; the fairness panel no longer re-writes identical markup on every answer change, so the live region does not announce it twice. Checked by screenshot at 320, 390, 980 and 1100 px in the live-day, sample-day and empty states, with no console errors and no sideways scroll; `npm test` 218 tests
@@ -377,18 +406,7 @@ they part.
 
 **The next three.**
 
-1. **The day card on a roof.** The year plan now spends a prosumer's surplus (`pvSurplusKwh`), but the
-   day card still plans on the tariff's price alone — so on a flat day (a Sunday on G12w, a G11
-   household) it says *przesuwanie nic nie zmienia* while the year plan moves the same cycles into
-   the sun. The card needs the day's own production (the model's solar shape for that date and the
-   household's kWp), an effective price the chart can explain — a sunny quarter-hour costs nothing,
-   and a chart of zeros needs a caption — and a *why* row that names the roof instead of a price.
-   Until then the year card is the one that tells a prosumer the truth.
-2. **The day card's sparkline hour marks.** Five fixed labels (00:00 to 24:00) sit under bars that
-   are the day's own quarter-hours, so on a 92- or 100-slot day a mark is up to 3% of the width from
-   its slot. The number above is the day's own and the marks are decorative; drawing them inside the
-   SVG at the day's own quarter-hours closes it.
-3. **The plan moves the answers' flexible energy, not the meter's.** A metered household's baseline is
+1. **The plan moves the answers' flexible energy, not the meter's.** A metered household's baseline is
    now its own year, but the cycles laid on top of it are still `flexibleLoads(answers)` — 244 washes
    at 0.9 kWh for four people — so a household that washes twice as often as the model says moves
    380 kWh of a measured 520. The check: a meter built from twice the model's cycles should give a
@@ -397,14 +415,19 @@ they part.
    248 of 244 washes and 173 of 160 dishwashes on a synthetic meter, and 16 washes on the bundled
    sample, whose morning is a scaled background rather than a cycle — so the estimator needs a
    decision about the sample before it can be the plan's input.
+2. **The roof's free allowance is one quarter-hour of a wash, in the year plan and now in the day
+   card.** The search discounts a slot by the share of 0,5 kWh (2 kW) its surplus covers, so two
+   cycles placed in the same sunny quarter-hour are both treated as free even when the roof covers
+   one. The bills net it exactly, so the figures stay right; the placements can be a few grosze off,
+   and the day card now says so when its `why` row reports that the cycle alone would have been
+   cheaper elsewhere. Making the search exact would need the surplus as joint state beside the fuse.
+3. **The day card's sparkline hour marks.** Five fixed labels (00:00 to 24:00) sit under bars that
+   are the day's own quarter-hours, so on a 92- or 100-slot day a mark is up to 3% of the width from
+   its slot. The number above is the day's own and the marks are decorative; drawing them inside the
+   SVG at the day's own quarter-hours closes it.
 
 **Then.**
 
-- **The roof's free allowance is one quarter-hour of a wash.** The search discounts a slot by the
-  share of 0,5 kWh (2 kW) its surplus covers, so two cycles placed in the same sunny quarter-hour are
-  both treated as free even when the roof covers one. The bill nets the placements exactly, so the
-  figure stays right; making the search exact would need the surplus as joint state beside the fuse.
-  A car is the case that matters — 7,4 kW against a roof's 2–4 — and its window has no sun.
 - **A weather term for both forecasts.** The price forecast's level is a mean of the same day type,
   so a wind-driven day is only half visible: on 2026-12-15, the one live out-of-sample day, it scored
   44,8% because that evening collapsed while the forecast expected the usual peak. The household

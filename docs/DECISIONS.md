@@ -1624,3 +1624,84 @@ flat of four lands on G12w at 1 780,40 instead of the compass row. A household w
 conditioner now has a heavier background, which moves its fuse peak and its forecast: the honest
 direction, but a number that changed. And the day card still plans on the tariff's price, so on a flat
 day it says nothing can move while the year card moves the same cycles — the next iteration's work.
+
+## 2026-12-14 — The day card plans on the roof, and the surplus is shared rather than spent twice
+
+**Decision.** `src/lib/roofday.js` turns a prosumer's panels into the price of a flexible
+kilowatt-hour, and the day card plans on that price. Three pieces:
+
+- `pvProductionFor` in `profile.js` gives the model's production for one local day: a slot is its
+  hour's solar weight times `pvKwp × 1 000 kWh` divided by the year's weight, so a day of a month is
+  the month's share of the annual yield shaped by the same clear-sky bell. Summed over a year it is
+  exactly `pvKwp × 1 000 kWh`, which the year model already assumes.
+- `modelSurplusDay` reads the model's own surplus (`profileFor(...).pvSurplusKwh`, production less
+  the background's draw) at the plan's month and day type. That is not a smoothing: the model's
+  solar weight depends on the month and the hour only, and its background on the month and whether
+  the day is free, so every slot of a month and type carries the same surplus. With a meter there is
+  no roof to spend, for the reason `backgroundYear` gives — an export is energy already imported.
+- `roofedPrices` discounts a quarter-hour by the share of the wash's peak (0,5 kWh, 2 kW) the surplus
+  covers, which is the rule `plan-year.js` had privately; it now imports it, so the year and the day
+  cannot drift. `dayTariffFor` takes the roof and returns the discounted series as `prices` (what the
+  search minimises) beside `tariffPrices` (what the household pays), and the card's stats, chart and
+  caption all read the first.
+
+The money is not the discount. `billRoofed` computes each arm on the placements: the roof covers
+what the cycles draw in a quarter-hour, up to the surplus, and each cycle pays for its share of the
+rest. `withRoofBill` puts that on an arm and on every placement, so the table, the summary, the
+`why` rows and the saving above them are one number.
+
+**Why.** The year plan has spent the surplus since the last iteration, and the day card still planned
+on the tariff alone: the flat of four with 6 kWp on G11 read *Jedna cena przez całą dobę — przesuwanie
+nic nie zmienia* on the bundled Sunday while the year card moved the same wash into the sun. That is
+the one screen a household uses to decide tonight, and it was telling a prosumer the opposite of the
+year report. The rule the card needs is not a second forecast: the surplus is already the series the
+year plan spends, and reading it at the plan's month and type is the resolution the model was written
+at.
+
+**What it says.** On 2026-12-13 a 6 kWp roof over the flat of four gives **1,59 kWh** of spare energy
+between 09:00 and 15:00 (a Sunday's background is light), and on G11 the wash and the dishwasher leave
+19:00/20:00 for 11:00: **1,50 → 0,89 zł**, **0,61 zł** a day. On the G12w the report recommends for
+that roof the same day is **0,97 → 0,58 zł**, 41% less, and the roof covers **0,78 of the 1,9 kWh** the
+cycles carry. A ten-person roof over a heat-pump house with a car has almost nothing spare in December
+(**0,43 kWh**), so its plan stays on the tariff's off-peak and the card says why: the panels made
+something and the house used all of it.
+
+**Why the bill is exact and the search is not.** Two cycles placed in the same sunny quarter-hour are
+both credited with the whole surplus by the search's discount, and the roof covers one. On a day with
+0,5 kWh spare over two cycles that is a **0,5 zł** over-credit — half the day's saving — so the card
+cannot print the objective as money. The search keeps the additive discount (it is what makes the
+depth-first bound valid and the year plan already works this way) and the bill is computed on the
+placements, where the shares add up to `max(0, draw − surplus)` to the last decimal. The `why` rows
+price each alternative by the same rule with the plan's other cycles in place, which is what keeps
+them summing to the saving.
+
+**A bug the roof exposed.** The `why` panel's `blocked` branch — *the fuse took the hour* — fired
+whenever the plan's start was not the individually cheapest, without checking that the cheapest start
+did not fit. That was invisible while the fuse was the only coupling between cycles: with the others
+fixed, the chosen start minimised its own score. The roof's shared surplus makes the plan a joint
+choice, so the card claimed *dom przekroczyłby tam przyłącze 5,75 kW* about a quarter-hour drawing
+2,4 kW, and *samo tło domu pobiera tam 0,07 kW* under an 11 kW connection. The branch now requires
+`!fitsAt(...)`, and a cheaper alternative that fits is described as the joint optimum it is. The
+`why` row also stopped blaming the slider for a dearer start when the slider is at zero and the
+alternative is cleaner — the slider sentence now needs a carbon price and a dirtier alternative.
+
+**Rejected.** *A second forecast for the surplus* — the background forecast is fitted on imported
+kilowatt-hours, which are already net of the roof's self-use, so it cannot say what the panels gave
+away; the model's own surplus can. *Crediting each cycle with the whole surplus* — the plausible
+implementation, and the reason `billRoofed` exists. *Billing the search's discounted price* — the
+card would print a number the household does not pay, which is the one thing this product refuses.
+*Drawing the tariff's curve and marking the sunny hours* — the plan would stand at an hour the chart
+calls expensive, which is the contradiction the effective price removes; the zeros get a caption
+(`Cena z dachem (…)`, the basis line `…, po odjęciu dachu`, the aria-label) instead. *A second line
+for a household without panels* — the roof's line is absent rather than empty, so the card is no
+taller for most readers. *Netting the naive arm without the roof* — both arms are billed on what they
+buy, or the saving compares two houses.
+
+**Cost.** The day card now reads `backgroundForDay()` before it paints the header, which the plan and
+the forecast already needed, so nothing extra is computed for a household without panels. A prosumer
+pays one pass over the year's surplus per answer change (35 040 values, a few milliseconds) and the
+`pvProductionFor` year weight once. `withRoofBill` adds a pass over the day's placements to every
+repaint, which the slider already spends on a search. The chart's axis still includes zero, so a flat
+tariff's curve sits near the top and the roof's dip is small on a phone — the dip is what the roof
+line above it explains. And the model's December is a clear-sky bell: a grey day makes less than the
+card says, which is the same assumption the year plan has carried since the profile was written.

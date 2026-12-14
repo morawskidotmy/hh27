@@ -34,7 +34,7 @@ npm run dev     # http://localhost:5173
 ## Test it
 
 ```bash
-npm test        # node --test, 287 tests, a few seconds
+npm test        # node --test, 314 tests, a few seconds
 npm run audit   # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
 npm run plan    # a year of cycles placed under a deadline and the household's fuse
@@ -160,6 +160,16 @@ prices that year under every tariff of the operator the household is on:
   its own classes so the offline sample still prices it, and a day whose compass is missing falls
   back to the exchange price with one sentence saying so. `npm run tomorrow -- --tariff
   tauron-g12w` prints any of the five offers;
+- **the day planned on the roof, for a household that has one**: `src/lib/roofday.js` prices a
+  flexible kilowatt-hour with the panels in it — the model's own surplus for the plan's month and
+  day type (production less the background's draw), and a quarter-hour the roof fills counted as
+  free — so the card's curve, its stats and its `why` rows all follow the sun. The money is
+  computed on the placements, where two cycles in one sunny quarter-hour share the surplus instead
+  of spending it twice, so the saving is what the household keeps. The flat of four with 6 kWp on
+  G11, whose card used to read *przesuwanie nic nie zmienia*, moves its wash and dishwasher from
+  19:00/20:00 to 11:00 for **1,50 → 0,89 zł** a day, and a green line above the chart names the
+  window (`Dach daje 1,59 kWh nadwyżki między 09:00 a 15:00`); a roof that only covers what the
+  house draws says so instead. `npm run tomorrow -- --pv 6` prints the same card from the terminal;
 - **a full year of real prices**, 2025 as 35 040 quarter-hours in 239 kB: minimum
   −532.33 zł/MWh on 19 June at 14:00, maximum 1 864.27 on 2 June at 20:00, and 1 414
   negative slots. Every one of the 384 rows re-checked against PSE matched exactly;
@@ -297,6 +307,8 @@ src/lib/priceforecast.js  tomorrow's price before PSE publishes it: shape per da
                       yesterday's surprise, and the backtest that scores all three
 src/lib/daytariff.js  the day priced on the tariff the year plan leaves cheapest, and the sentence saying which
 src/lib/dayclock.js   the card day's own clock: hour labels, windows and 92/100-slot days
+src/lib/roofday.js    the roof on the day card: the day's spare energy, the price it makes a
+                      flexible kilowatt-hour, and the bill computed on what is bought
 src/lib/plan-year.js  365 days of cycles at the usual times and at the planned ones, and the
                       background the fuse is checked against — the model's, or the meter's own
 src/lib/scale.js      the same plan in a thousand households, on the national load curve
