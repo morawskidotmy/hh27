@@ -28,11 +28,12 @@ npm run dev     # http://localhost:5173
 ## Test it
 
 ```bash
-npm test        # node --test, 146 tests, a few seconds
+npm test        # node --test, 162 tests, a few seconds
 npm run audit   # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
 npm run plan    # a year of cycles placed under a deadline and the household's fuse
 npm run plan -- --building house --heating heatPump --hot-water heatPump --car ev
+npm run audit -- --meter src/data/meter-sample.csv   # the same report off a meter export
 ```
 
 There are no runtime dependencies, so a clean clone runs without `npm install`.
@@ -113,6 +114,17 @@ prices that year under every tariff of the operator the household is on:
   (25 211 MW), before these households draw anything, and stays untouched. Three counts — a
   thousand, ten thousand, a hundred thousand — and the note that this is a simulation, because a
   shift that large would move the night's price and carbon too;
+- **the household's own meter, instead of the model**: `src/lib/meter.js` reads a CSV export —
+  15, 30 or 60 minutes, kWh per interval, average kW, Wh or a cumulative register, a decimal
+  comma, `2026-11-02 13:45` or `02.11.2026 13:45`, a separate date and time column — into the same
+  35 040 quarter-hours, in the browser, without uploading anything. Each measured day is placed on
+  the same weekday at the nearest day of the year, so a full year is reproduced slot for slot; a
+  shorter file keeps its own daily shape and borrows the model's season, normalised to what the
+  meter measured. The 90-day sample export the page offers (`npm run sample:meter` rebuilds it)
+  moves the flat of four from 2 880 to 2 787 kWh and its G12w saving from 118,32 to **122,71 zł**,
+  because the household in the file already washes in the morning. A file that cannot be read is
+  one Polish sentence naming the line or the day count — 28 days is the floor — and the report
+  keeps the model it had;
 - **eight answers become a year of quarter-hours**: `src/lib/profile.js` builds the 35 040
   values `billFor` takes from the questionnaire — people, flat or house, how it heats and
   heats water, whether it cooks on electricity, which appliances run, the car and the panels
@@ -135,12 +147,12 @@ prices that year under every tariff of the operator the household is on:
   boundary is where the tariff says it is in Polish local time, and that the fast calendar
   agrees with the readable date functions on all 35 040 slots of 2025.
 
-It is a working calculator with three gaps left in the open: the consumption year is a model
-rather than a meter reading — the CSV import in `PLAN.md` is the fix; the plan runs on the
-published day-ahead curve, not on a forecast of tomorrow's; and the dynamic contract is priced
-on the household's current distribution group, because the G14dynamic zones come from a compass
-PSE publishes a day ahead and that history is not bundled. The forecast and the złoty/CO₂ slider
-are next; `PLAN.md` is the order they happen in.
+It is a working calculator with two gaps left in the open: the plan runs on the published
+day-ahead curve, not on a forecast of tomorrow's; and the dynamic contract is priced on the
+household's current distribution group, because the G14dynamic zones come from a compass PSE
+publishes a day ahead and that history is not bundled. The forecast and the złoty/CO₂ slider are
+next; `PLAN.md` is the order they happen in. The consumption year is no longer one of the gaps: a
+household can upload its own export and the report is priced on it.
 
 ## Layout
 
@@ -155,6 +167,7 @@ src/lib/schedule.js   cycles, windows, the fuse, and an exact constrained search
 src/lib/plan-year.js  365 days of cycles at the usual times and at the planned ones
 src/lib/scale.js      the same plan in a thousand households, on the national load curve
 src/lib/profile.js    the eight questions, and a year of quarter-hours from them
+src/lib/meter.js      a household's own CSV export, read into the same year
 src/lib/calendar.js   the local calendar of a timeline, once, for every slot
 src/lib/tariff.js     zones, holidays, and a year of quarter-hours as a bill
 src/lib/audit.js      the ranking, the headline sentence, the fairness panel, the CO₂ figure
@@ -170,6 +183,7 @@ scripts/lib/          the PSE fetch, the dense year and the spot check, shared b
 scripts/fetch-prices.mjs   rebuild a year of prices from PSE
 scripts/fetch-load.mjs     rebuild a year of national load from PSE
 scripts/fetch-carbon.mjs   derive a year of carbon intensity from the generation mix
+scripts/make-meter-sample.mjs  rebuild the synthetic export the page offers to try
 scripts/verify-prices.mjs  check the bundled prices against the live API
 scripts/verify-load.mjs    check the bundled load against the live API
 test/                 node:test suites

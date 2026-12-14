@@ -3,9 +3,9 @@
 The backlog the loop executes, in order. One item per iteration unless an item is trivial.
 Every item ends with something checkable — a command, a number, or a rendered screen.
 
-**Next three:** a meter import that replaces the questionnaire · the household forecast for
-tomorrow, with its error on held-out days · the złoty/CO₂ slider, now that the scheduler can
-take a second objective.
+**Next three:** the household forecast for tomorrow, with its error on held-out days · the
+złoty/CO₂ slider, now that the scheduler can take a second objective · the explanation panel
+that names the slot each placement beat.
 
 ## Where the project is
 
@@ -18,20 +18,36 @@ fuse, states what a year of that plan is worth, and multiplies it by a thousand,
 or a hundred thousand households on the real national load curve. The whole of 2025 is bundled
 three times, slot for slot on the same 35 040 quarter-hours: 239 kB of day-ahead prices, 309 kB
 of national load and 242 kB of grid carbon intensity, each with a script that rebuilds it and a
-test that pins it. 146 tests pass with no install step, in a few seconds. The page is live at
+test that pins it. 162 tests pass with no install step, in a few seconds. The page is live at
 <https://morawskidotmy.github.io/hh27/>.
 
 ```bash
-npm test              # 146 tests, node --test
+npm test              # 162 tests, node --test
 npm run dev           # http://localhost:5173
 npm run audit         # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
+npm run audit -- --meter src/data/meter-sample.csv   # the same report off a meter export
 npm run plan          # the same household, a year of cycles under a deadline and a fuse
 npm run plan -- --building house --heating heatPump --hot-water heatPump --car ev
 npm run audit -- --kwh 6000 --phases three
 npm run verify:data   # re-fetch 9 days from PSE (4 price, 5 load), compare to the last decimal
 npm run fetch:carbon  # rebuild the carbon year from one request, about three seconds
+npm run sample:meter  # rebuild the 90-day sample export the page offers to try
 ```
+
+**A meter beats the model.** `src/lib/meter.js` reads the household's own CSV export — 15, 30
+or 60 minutes, kWh per interval, average kW, Wh or a cumulative register, a decimal comma, a
+semicolon, `2026-11-02 13:45` or `02.11.2026 13:45`, a separate date and time column — into the
+same 35 040 quarter-hours the audit prices. The file never leaves the browser; the CLI takes it
+as `--meter`. A measured day is placed where the calendar says it belongs, on the **same weekday
+at the nearest day of the year**, so a full-year export is reproduced slot for slot and a shorter
+one lends its shape. A file that covers less than 300 days keeps the meter's daily shape and
+borrows only the **season** from the model, normalised so the year is worth what the meter says
+a year is worth: 90 days of the sample export become 2 787 kWh against the model's 2 880, and
+the report says which of the two it is. Photovoltaic self-consumption drops to zero on purpose,
+because an export is already the electricity imported from the grid. A file we cannot read is one
+Polish sentence naming the line or the day count — 28 days is the floor, a 3-day file is refused
+by name, and the report keeps the model it had.
 
 **The scheduler.** `src/lib/schedule.js` places every flexible load as a contiguous cycle
 inside its window, with a deadline (the wash finishes by 23:00, the car is full by 07:00) and
@@ -152,7 +168,7 @@ they part.
 
 - [x] Questionnaire to a year-long hourly profile — `src/lib/profile.js` turns the eight questions in `QUESTIONS` into 35 040 values on the bundled timeline, the array `billFor` already takes; `test/profile.test.js` keeps every size from one to five persons, in a flat and in a house, within 15% of GUS's 2024 reference (2 000 kWh median at 2.3 persons, 25.1 kWh per m² in a house against 35.8 in a city flat) and they land between −11% and +2%; `npm run audit` takes the same answers as flags
 - [x] Validate the generated profile against a known shape — the flat of four peaks at 20:00 and sits below half its mean between 01:00 and 04:00, the heat-pump house is **2.8×** heavier in winter than in summer and the resistance-heated one **7.0×**, and panels never raise the metered year; four tests, no screenshots
-- [ ] Import a meter export — a CSV of timestamped kWh is parsed in the browser, validated, and replaces the generated profile; malformed files produce a Polish error, not a stack trace
+- [x] Import a meter export — `src/lib/meter.js` reads a CSV of timestamped energy (15, 30 or 60 minutes; kWh, kW, Wh or a cumulative register; decimal comma; `YYYY-MM-DD` or `DD.MM.YYYY`; a separate date and time column) into the 35 040 quarter-hours the audit prices, placed on the same weekday at the nearest day of the year, with the season of a partial file taken from the model and the year normalised to what the meter measured. The page reads the file in the browser and offers a 90-day sample (`src/data/meter-sample.csv`, rebuilt by `npm run sample:meter`), `npm run audit -- --meter` does the same in the terminal, and `test/meter.test.js` pins a full year reproduced slot for slot, an hourly file equal to a quarter-hour one, a kW column read as power, a register read as differences, Sundays that never borrow a working day, and eight refusals in Polish — the shortest of which names the 3-day file and the 28-day floor
 
 ## Phase 3 — the audit
 
@@ -189,6 +205,13 @@ they part.
   storage is already treated — because `carbonIntensity` refuses an unknown series rather than
   skipping it, so the refresh fails loudly until then. Found by reading the 2026 mix while
   checking what a day of carbon would cost.
+
+- The meter import changes the bill and the day view, but the **year plan** still takes its
+  background from the model: a meter measures the flexible loads too, so subtracting them from a
+  measured year and adding real cycles would count the wash twice. The money is unaffected — the
+  plan is priced on the cycles alone — but the fuse check on a metered household uses the model's
+  background. The fix is to measure the background from the meter's own quiet hours, which needs a
+  decision about what "quiet" means.
 
 - The rules contradict themselves on the registration date (28 December on the theme page,
   9 November 2025 in the rules). Not blocking, but confirm by email before the deadline.

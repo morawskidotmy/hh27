@@ -610,3 +610,71 @@ too, which the card says. The peak of the relief is the household's own overlap 
 the dishwasher at 20:00 — so the headline is about the moment these households draw most, not
 about the system's worst quarter-hour; the note under the card names the record so the two are
 never confused.
+
+## 2026-12-14 — The household's own meter replaces the model, on the same weekday and the nearest day
+
+**Decision.** `src/lib/meter.js` reads a CSV export from the household's meter into the same
+35 040 quarter-hours the audit prices, and every bill on the page is then priced off that year
+instead of the generated one. A measured day is placed on the timeline by its **weekday and the
+nearest day of the year**; a file that covers less than 300 days keeps the meter's daily shape
+and borrows only the **season** from the model, and the year is normalised so its total is what
+the meter says a year is worth. The page reads the file in the browser, `npm run audit -- --meter`
+does the same in the terminal, and `src/data/meter-sample.csv` is a labelled synthetic export so
+a reader without a meter can try it.
+
+**Why the profile was the weakest claim in the product.** The audit's whole argument is that the
+*shape* of a year decides which tariff is cheaper, and until now that shape came from eight
+answers. `DECISIONS` already said the meter import was the fix; the risk table in `CONCEPT.md`
+lists "a generated profile is not a real house" as the credibility risk. A household that
+downloads its own export from the seller's portal gets its own bill, not a plausible one, and the
+cost of asking is one file.
+
+**Why same weekday and nearest day, rather than by index or by month.** A tariff's zones depend on
+the weekday — G12w is cheap all weekend — so a shape shifted by a day would misprice exactly the
+thing the product measures. Mapping by the *nearest measured day with the same weekday* keeps both
+the weekday and the season, reproduces a full-year export slot for slot (the nearest day of the
+same weekday is the same day), and degrades gracefully: a month's export lends its own days to the
+rest of the year rather than being dropped. `test/meter.test.js` pins the property that makes it
+matter: a file whose Sundays are idle produces a year in which no Sunday borrows a working day.
+
+**Why a partial file keeps the model's season and not the file's.** A 60-day November export says
+nothing about July, and scaling the whole year by one factor made the summer look like November —
+the first implementation did exactly that, and a heat-pump house came out with a winter/summer
+ratio of 1,04 against the model's 2,8. So the borrowed day is scaled by how much heavier the model
+says the target date is than the borrowed one, and the year is then normalised to the calibrated
+total. The result: the meter's daily shape, the model's season, the meter's level. At 300 days the
+season factor is one by construction, so a full year passes through untouched — one code path, two
+behaviours, and the page prints which one it is in.
+
+**Why the calibration is anchored to the model's total.** A partial file's mean day times 365 is
+wrong for anything seasonal: the sample export covers September to December, so its mean day is
+heavier than its year. The model already knows the household's season from its answers, so the
+calibration is *the model's annual total, times how much heavier the measured days were than the
+model's own on the same calendar days*. A household using 30% more than its answers suggest gets
+30% more, and a household that matches them gets the model's total — which the test checks by
+importing the model's own winter days and expecting the model's year back within 6%.
+
+**Why photovoltaic self-consumption drops to zero on a metered year.** A meter measures the
+electricity imported from the grid, so the panels' contribution is already inside the file.
+Subtracting the modelled self-consumption a second time would price a house that does not exist.
+The answers still drive the flexible loads, the connection and every label; the panel's help text
+says why the panels stop being subtracted.
+
+**Rejected.** *Requiring a full year* — the honest requirement, but a household that has three
+months of history is exactly the household that has never compared tariffs, and refusing the file
+teaches it nothing. *Treating the file's range as the year and aligning by row index* — a day
+shift, and no answer for a range that starts on a Tuesday. *Guessing the unit from the magnitudes*
+— a factor of four sits between kWh and kW, and a wrong guess would be invisible; the header is
+read instead, the assumption is printed under the picker, and the page shows what it understood
+before a złoty figure is believed. *Summing the repeated hour in October* — a local-clock export
+has two rows for 02:15 on the last Sunday of October and the timeline has two slots for it; the
+rows are averaged, which loses one hour of one night a year instead of doubling it. *Refusing a
+cumulative register* — some portals export one, and the difference is four lines.
+
+**Cost.** The mapping is a model of where a measured day belongs, and a household whose weeks
+differ from its months will see a year that is neither. The component split stays the model's
+(scaled to the measured total), because only the model knows what share of the house can move,
+and the year plan's fuse still uses the model's background — noted as an open question in
+`PLAN.md`, since a meter measures the flexible loads too and adding real cycles on top would
+count them twice. A metered year also stops the report from claiming the panels, so a prosumer's
+net-billing credit is still missing from the money, as it was before.
