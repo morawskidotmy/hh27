@@ -3,10 +3,11 @@
 The backlog the loop executes, in order. One item per iteration unless an item is trivial.
 Every item ends with something checkable — a command, a number, or a rendered screen.
 
-**Next three:** the five-minute demo recorded against the script in `CONCEPT.md`, with the numbers
-the page now shows · the submission form text committed in the repository — description, repository
-link, app address, the ten-minute install note — so it can be pasted into the form · the rules read
-once more against what is in the repository, with anything missing listed.
+**Next three:** the design pass the note under *Open questions* asks for — visual hierarchy, clarity
+and ease of use, verified on a phone and a desktop — because a demo of a page that needs it records
+the wrong thing · the five-minute demo recorded against the script in `CONCEPT.md`, with the numbers
+the page now shows · the submission form text committed in the repository (description, repository
+link, app address, the ten-minute install note) and the rules read once more against it.
 
 ## Where the project is
 
