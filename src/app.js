@@ -1,6 +1,7 @@
 import { CURRENT_GROUPS, auditFor, fairnessFor, tariffName } from './lib/audit.js';
 import { calendarFor } from './lib/calendar.js';
 import { parseCarbonCsv } from './lib/carbon.js';
+import { COMPASS_CLASSES, classCounts, parseCompassCsv } from './lib/compass.js';
 import { dayClock } from './lib/dayclock.js';
 import { describeRow, explainDayPlan } from './lib/explain.js';
 import { backtest, dailyLoads, dayTypeOf, describeBacktest, describeForecast, forecastForDate } from './lib/forecast.js';
@@ -55,6 +56,8 @@ const state = {
   terms: null,
   carbon: null,
   priceYear: null,
+  /** PSE's Energetyczny Kompas, the zone schedule of G14dynamic. */
+  compass: null,
   load: null,
   timeline: profileYear(),
   answers: { ...DEFAULT_ANSWERS, appliances: [...DEFAULT_ANSWERS.appliances] },
@@ -104,10 +107,11 @@ let forecastTimer = null;
 const el = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
 async function boot() {
-  const [tariffs, carbonText, pricesText, day] = await Promise.all([
+  const [tariffs, carbonText, pricesText, compassText, day] = await Promise.all([
     fetch('./src/data/tariffs.json').then((response) => response.json()),
     fetch('./src/data/carbon-2025.csv').then((response) => response.text()),
     fetch('./src/data/prices-2025.csv').then((response) => response.text()),
+    fetch('./src/data/compass-2025.csv').then((response) => response.text()),
     fetch('./src/data/day-2026-12-13.json').then((response) => response.json()),
   ]);
 
@@ -119,6 +123,7 @@ async function boot() {
   state.terms = resolveTariffs(tariffs).terms;
   state.carbon = parseCarbonCsv(carbonText);
   state.priceYear = parsePriceCsv(pricesText);
+  state.compass = parseCompassCsv(compassText);
   // The bundled day is the fallback and the only day with both curves: its
   // price was published by PSE, and its emission is the mix that actually ran.
   state.sample = {
@@ -391,6 +396,7 @@ function update() {
     data: state.data,
     carbon: state.carbon,
     priceYear: state.priceYear,
+    compass: state.compass,
     operatorId: state.operatorId,
     currentGroup: state.currentGroup,
     phases: state.phases,
@@ -456,13 +462,15 @@ function renderReport(audit) {
         row.delta === 0 ? '—' : row.delta < 0 ? `−${money(-row.delta)}` : `+${money(row.delta)}`;
       // A zone tariff shows where its kilowatt-hours landed. A dynamic contract
       // has no zones to show on the energy side, so it shows the price it would
-      // have paid for them instead.
+      // have paid for them instead — unless it is billed on G14dynamic, whose
+      // zones are the compass classes and are the interesting part.
+      const split = Object.entries(row.bill.kwhByZone)
+        .sort((a, b) => b[1] - a[1])
+        .map(([zone, value]) => `${zone} ${Math.round((value / row.bill.kwh) * 100)}%`)
+        .join(' · ');
       const detail =
-        row.option.indexEnergy === undefined
-          ? Object.entries(row.bill.kwhByZone)
-              .sort((a, b) => b[1] - a[1])
-              .map(([zone, value]) => `${zone} ${Math.round((value / row.bill.kwh) * 100)}%`)
-              .join(' · ')
+        row.option.indexEnergy === undefined || row.option.zoneSource === 'compass'
+          ? split
           : `indeks ${zlPerMwh((row.bill.indexCost / row.bill.kwh) * 1000)}`;
 
       return `<tr class="${row.isCurrent ? 'row-current' : ''}">
@@ -519,9 +527,15 @@ function renderLiveResult(audit) {
 
 /**
  * The dynamic contract, one tap below the table: what it would cost, and the
- * three facts that decide whether the number is believable — the household's own
+ * facts that decide whether the number is believable — the household's own
  * average price against the year's, the resolution the contract settles at, and
- * the network group whose zones we cannot replay.
+ * the two network groups it can be sold with.
+ *
+ * The second group is the interesting one. G14dynamic replaces the clock with
+ * PSE's Energetyczny Kompas, so the same cennik billed on it depends on when the
+ * household uses electricity and not only on the exchange — which is why the
+ * row is in the table and this block says where the household's own
+ * kilowatt-hours landed.
  *
  * @param {ReturnType<typeof auditFor>} audit
  */
@@ -531,12 +545,15 @@ function renderDynamic(audit) {
   if (dynamic === null) return;
 
   const seller = Object.values(state.data.sellers).find((entry) => entry.operator === state.operatorId)?.dynamic;
-  const delta = dynamic.bill.gross - audit.current.bill.gross;
-  const sign = delta >= 0 ? '+' : '−';
+  const g14 = audit.g14;
   const polish = (value, digits) => value.toFixed(digits).replace('.', ',');
+  const delta = (value) => `${value >= 0 ? '+' : '−'}${money(Math.abs(value))}`;
 
   el('dynamic-summary').textContent =
-    `Cena dynamiczna: ${sign}${money(Math.abs(delta))} w roku przy Twoich nawykach`;
+    g14 === null
+      ? `Cena dynamiczna: ${delta(dynamic.bill.gross - audit.current.bill.gross)} w roku przy Twoich nawykach`
+      : `Cena dynamiczna: ${delta(dynamic.bill.gross - audit.current.bill.gross)} z siecią ${dynamic.option.networkGroup}, ` +
+        `${delta(g14.bill.gross - audit.current.bill.gross)} z G14dynamic`;
 
   const negativeShare = dynamic.bill.kwh > 0 ? (dynamic.kwhAtNegativePrice / dynamic.bill.kwh) * 100 : 0;
   const resolution =
@@ -544,14 +561,7 @@ function renderDynamic(audit) {
       ? '<p>Rozliczenie godzinowe i kwadransowe daje ten sam rachunek co do grosza, bo Twój profil jest godzinowy.</p>'
       : `<p>Rozliczenie godzinowe zamiast kwadransowego zmienia ten rachunek o ${money(Math.abs(dynamic.resolutionDiff))}, bo Twój profil zmienia się w ciągu godziny.</p>`;
 
-  const classes = seller?.networkAlternative?.classesPlnPerKwh ?? null;
   const published = seller?.publishedMarkupGrossPlnPerKwh ?? null;
-  const network = classes
-    ? `<p>Grupa sieciowa G14dynamic ma cztery stawki od ${polish(Math.min(...Object.values(classes)), 4)} do ${polish(
-        Math.max(...Object.values(classes)),
-        4,
-      )} zł/kWh netto, ale godziny jej stref publikuje PSE dzień wcześniej w Energetycznym kompasie. Tej historii nie mamy w pakiecie, więc sieci nie wyceniamy po strefach.</p>`
-    : '';
 
   el('dynamic-body').innerHTML = `
     <p>
@@ -559,7 +569,8 @@ function renderDynamic(audit) {
       <strong>${polish(dynamic.markupPlnPerKwh * 100, 2)} gr/kWh netto</strong>${
         published === null ? '' : ` (z akcyzą i VAT-em cennik podaje go jako ${polish(published, 4)} zł/kWh brutto)`
       }.
-      Opłaty sieciowe zostają na Twojej grupie — tu: ${dynamic.option.networkGroup}.
+      Opłaty sieciowe zostają na Twojej grupie — tu: ${dynamic.option.networkGroup} — albo przenoszą się na G14dynamic,
+      która płaci za godzinę według Energetycznego kompasu PSE.
     </p>
     <p>
       Twoje kilowatogodziny kupiłbyś na giełdzie średnio za <strong>${zlPerMwh(dynamic.averageIndexPlnPerMwh)}</strong>,
@@ -572,8 +583,54 @@ function renderDynamic(audit) {
     </p>
     ${resolution}
     <p>Notowania to rok 2025 z PSE (RCE), nie TGE Fixing I: to ta sama giełda dnia następnego, ale inna publikowana seria, więc różnicy między nimi nie szacujemy.</p>
-    ${network}
+    ${g14 === null ? '' : compassParagraph(g14, audit)}
   `;
+}
+
+/**
+ * The G14dynamic half of the dynamic block: the four rates, where the
+ * household's own kilowatt-hours landed, and what the group costs it.
+ *
+ * @param {NonNullable<ReturnType<typeof auditFor>['g14']>} g14
+ * @param {ReturnType<typeof auditFor>} audit
+ * @returns {string}
+ */
+function compassParagraph(g14, audit) {
+  const rates = state.data.operators[state.operatorId]?.groups?.G14dynamic?.distributionPlnPerKwh ?? null;
+  const year = state.compass === null ? null : classCounts(state.compass).find((entry) => entry.id === 'S4');
+  const split = g14.classes
+    .map((entry) => `<strong>${entry.id}</strong> ${Math.round(entry.share * 100)}%`)
+    .join(' · ');
+  const rateLine =
+    rates === null
+      ? ''
+      : `Stawki netto: ${COMPASS_CLASSES.map(
+          (entry) => `${entry.id} ${entry.label} ${String(rates[entry.id]).replace('.', ',')} zł/kWh`,
+        ).join(', ')}.`;
+  const delta = g14.bill.gross - audit.current.bill.gross;
+  const vat = 1 + state.terms.vat;
+  const network = money(g14.bill.distribution * vat);
+  const networkNow =
+    audit.dynamic === null ? null : money(audit.dynamic.bill.distribution * vat);
+
+  return `<p>
+      <strong>Ta sama umowa z siecią G14dynamic:</strong> cztery stawki w miejsce godzin z zegara, a klasę każdej
+      godziny publikuje PSE w Energetycznym kompasie dzień wcześniej i poprawia w ciągu doby — do rozliczenia idą
+      strefy ustalone po zakończeniu doby. ${rateLine}
+    </p>
+    <p>
+      Twoje kWh trafiły w: ${split}. Opłata sieciowa to więc <strong>${network}</strong> brutto${
+        networkNow === null ? '' : ` zamiast ${networkNow}`
+      },
+      a cały rachunek <strong>${money(g14.bill.gross)}</strong> — o ${money(Math.abs(delta))}
+      ${delta <= 0 ? 'mniej' : 'więcej'} niż na ${audit.currentGroup}.
+    </p>
+    <p>
+      To jedyna taryfa, na której opłata sieciowa zależy od godziny włączenia pralki, więc plan jest na niej wart
+      więcej niż na każdej innej. Warunki: licznik zdalnego odczytu i zgoda na to, że klasa S4 kosztuje
+      ${rates === null ? '2,3756' : String(rates.S4).replace('.', ',')} zł/kWh netto — w kompasie 2025 takich kwadransów było
+      ${year === null ? '12' : year.slots} (${year === null ? '3' : year.hours} h).
+    </p>`;
 }
 
 function refreshFairness() {
@@ -598,6 +655,7 @@ function refreshFairness() {
       phases: state.phases,
       timeline: state.timeline,
       priceYear: state.priceYear,
+      compass: state.compass,
     });
     state.fairnessKey = key;
     renderFairness();
@@ -1183,6 +1241,7 @@ function refreshPlanYear() {
       timeline: state.timeline,
       phases: state.phases,
       index: state.priceYear.values,
+      compass: state.compass,
     });
     state.planYear = { plan, rows, trade };
     state.planYearKey = key;
@@ -1203,7 +1262,10 @@ function renderPlanYear() {
   const label = { washing: 'praniach', dishwasher: 'cyklach zmywarki', ev: 'ładowaniach' };
   const counts = plan.loads.map((load) => `${load.cycles} ${label[load.id] ?? 'cykli'}`);
   const list = counts.length === 1 ? counts[0] : `${counts.slice(0, -1).join(', ')} i ${counts[counts.length - 1]}`;
-  const dynamic = rows.find((row) => row.option.indexEnergy !== undefined);
+  const dynamic = rows.find(
+    (row) => row.option.indexEnergy !== undefined && row.option.networkGroup === state.currentGroup,
+  );
+  const g14 = rows.find((row) => row.option.zoneSource === 'compass');
   const zone = rows.find((row) => row.option.group === 'G12w');
   const parts = [`W całym roku 2025 plan przenosi ${kwh(Math.round(plan.planned.kwh))} w ${list}.`];
 
@@ -1217,6 +1279,16 @@ function renderPlanYear() {
         (left > 0
           ? ` — po planie zostaje jeszcze ${money(left)} różnicy.`
           : ` — po planie umowa dynamiczna jest o ${money(-left)} tańsza.`),
+    );
+  }
+
+  // The compass row's saving is smaller on purpose: the plan is solved on the
+  // exchange price, so it chases the cheapest quarter-hour rather than the
+  // cheapest network class. Saying so is cheaper than pretending otherwise.
+  if (g14 !== undefined) {
+    parts.push(
+      `Na sieci G14dynamic ten sam plan jest wart ${money(g14.saving)}, bo plan idzie za ceną giełdową, ` +
+        'a nie za klasą kompasu — to osobne zadanie i osobna liczba.',
     );
   }
 

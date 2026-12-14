@@ -782,6 +782,9 @@ table.tariffs td.col-zones {
 
 table.tariffs tbody th {
   font-weight: 600;
+  /* Tariff names carry unbreakable tokens ("G14dynamic", "pozaszczytowa"), and
+     the table has no room to grow: break a long word rather than scroll. */
+  overflow-wrap: anywhere;
 }
 
 table.tariffs tbody th .badge {
