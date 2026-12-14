@@ -10,6 +10,8 @@
   "scripts": {
     "dev": "node scripts/serve.mjs",
     "start": "node scripts/serve.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "fetch:prices": "node scripts/fetch-prices.mjs",
+    "verify:data": "node scripts/verify-prices.mjs"
   }
 }
