@@ -3,7 +3,6 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 
 import {
-  CARD_SLOTS,
   DayError,
   describeDay,
   dateLabel,
@@ -80,7 +79,7 @@ test('prices are placed by their instant, not by the order the API listed them',
 
   const day = readPublishedDay(body, '2026-12-15');
   assert.equal(day.startUtc, utcFromLocal('2026-12-15'));
-  assert.equal(day.prices.length, CARD_SLOTS);
+  assert.equal(day.prices.length, slotsInDay('2026-12-15'));
   assert.deepEqual(day.prices, prices);
 });
 
@@ -154,7 +153,6 @@ test('the bundled day is a whole local day, which is what the live path requires
   const day = JSON.parse(await readFile(new URL('../src/data/day-2026-12-13.json', import.meta.url), 'utf8'));
   assert.equal(day.meta.startUtc, utcFromLocal(day.meta.day));
   assert.equal(day.meta.slots, slotsInDay(day.meta.day));
-  assert.equal(day.meta.slots, CARD_SLOTS);
   assert.equal(day.carbon.length, day.prices.length);
 });
 
@@ -187,7 +185,7 @@ test('a live day that is not tomorrow is named by its date', () => {
 
 test('the sample day says why it is there and what both of its curves are', () => {
   const now = utcFromLocal('2026-12-14', '17:12');
-  const reasons = ['pending', 'unpublished', 'unreachable', 'invalid', 'dst', 'chosen'];
+  const reasons = ['pending', 'unpublished', 'unreachable', 'invalid', 'chosen'];
   const sources = new Set();
 
   for (const reason of reasons) {
