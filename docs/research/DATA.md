@@ -20,12 +20,52 @@ built on, and the hourly variant is the one net-billing prosumers sell at.
 - Shape: `{"value": [{dtime, period, rce_pln, business_date, publication_ts, ...}]}`
 - 96 rows per day; `rce_pln` is PLN/MWh.
 - Coverage tested: 2025-01-01 → today. A query for 2024-01-01 returns an empty `value`.
-- Observed range: **−282.14** PLN/MWh (2025-01-01) to **2 078.71** PLN/MWh (2026-12-13).
 - Published for the next day around 13:30 local time, which is the deadline our planner
   has to respect.
+- A range query (`business_date ge ... and business_date le ...`) is accepted but the
+  response stops at 100 rows, and `$skip` is rejected with a 400, so a year is fetched
+  one day per request. That takes about 90 seconds at four requests in flight.
+- **The local time labels are not reliable.** `dtime` is the *end* of the period, and on
+  the day summer time ends the repeated hour carries an `a` suffix: `2025-10-26 02a:15:00`
+  for the period `03:00 - 02a:15`. `dtime_utc` is clean, so every row is placed by
+  `dtime_utc` minus one slot and the local labels are ignored.
 
 The bundled day `src/data/day-2026-12-13.json` is this endpoint, unmodified except for
 rounding to 2 decimals: min 424.21, max 2 078.71, mean 989.77.
+
+### The bundled year, `src/data/prices-2025.csv`
+
+The whole of 2025 as one dense series: **35 040 quarter-hours**, from local 2025-01-01
+00:00 (2024-12-31T23:00Z) to local 2026-01-01 00:00, fetched 2026-12-14.
+
+| Fact | 2025 |
+| --- | --- |
+| min | **−532.33** PLN/MWh, 2025-06-19 14:00 |
+| max | **1 864.27** PLN/MWh, 2025-06-02 20:00 |
+| mean | **441.87** PLN/MWh |
+| negative slots | **1 414** (4.0% of the year) |
+| size | 239 kB |
+
+The format is one price per row and no timestamps: the header records `start-utc` and
+`step-minutes`, and slot *i* starts at `start-utc + i × step-minutes`. Density is the
+point. A missing quarter-hour breaks the arithmetic, so the file cannot silently contain
+a gap, and a year costs 239 kB instead of 1.4 MB. `src/lib/series.js` reads it,
+`src/lib/warsaw.js` converts an instant to Polish wall-clock time.
+
+Two days of 2025 are not 96 slots long: 2025-03-30 has **92** (summer time starts) and
+2025-10-26 has **100** (it ends). The year still totals 35 040 quarter-hours, and
+`test/data.test.js` asserts every local day appears exactly once with the right count.
+
+Refresh and check:
+
+```bash
+npm run fetch:prices -- --year 2025   # rewrites the CSV, header carries the fetch date
+npm run verify:data                   # re-fetches 4 days from PSE, compares to the grosz
+```
+
+The verifier re-checks the first day of the year, the day of the year minimum, and both
+days the clock changes. The last live run matched **384 of 384 rows with a maximum
+difference of 0.00 PLN/MWh**.
 
 ## 2. National load — PSE `kse-load`
 

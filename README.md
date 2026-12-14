@@ -26,25 +26,43 @@ npm run dev     # http://localhost:5173
 ## Test it
 
 ```bash
-npm test        # node --test, 14 tests
+npm test        # node --test, 37 tests
 ```
 
 There are no runtime dependencies, so a clean clone runs without `npm install`.
 
+## Refresh the data
+
+The app reads only the files in `src/data/`. They are snapshots, and two commands
+regenerate and check them:
+
+```bash
+npm run fetch:prices -- --year 2025   # a year of PSE prices, about 90 seconds
+npm run verify:data                   # re-fetch 4 days and compare to the grosz
+```
+
+`verify:data` needs the network and is not part of `npm test`; the test suite pins the
+same numbers offline.
+
 ## What works today
 
-A skeleton on one real day of PSE prices:
+A skeleton on one real day of PSE prices, over a bundled year:
 
 - the quarter-hour price curve for 2026-12-13, from the PSE `rce-pln` API;
+- **a full year of real prices**, 2025 as 35 040 quarter-hours in 239 kB: minimum
+  −532.33 zł/MWh on 19 June at 14:00, maximum 1 864.27 on 2 June at 20:00, and 1 414
+  negative slots. Every one of the 384 rows re-checked against PSE matched exactly;
 - three flexible loads with their own windows, including an electric car available from
   17:00 until 07:00;
 - a plan that puts each load in its cheapest feasible window, and the saving against a
   typical evening schedule;
 - tests that check the chosen window against a brute-force search, that no load overruns
-  its deadline, and that an overnight window wraps past midnight.
+  its deadline, that an overnight window wraps past midnight, and that the bundled year
+  has every quarter-hour of every local day, including the two days the clock changes.
 
 It is a skeleton: loads are placed independently, so the main fuse is not yet a constraint,
-and only one day is bundled. `PLAN.md` is the order the rest happens in.
+and the year is not yet replayed through a household. `PLAN.md` is the order the rest
+happens in.
 
 ## Layout
 
@@ -53,9 +71,13 @@ index.html            the page
 src/app.js            rendering and state
 src/lib/prices.js     price series, window cost, cheapest window
 src/lib/schedule.js   appliances, windows, the day plan
+src/lib/series.js     the bundled year: parse and write the dense CSV
+src/lib/warsaw.js     Polish wall clock: the EU summer-time rule, local dates
 src/lib/format.js     Polish number formatting
 src/data/             bundled datasets, with provenance in each file
 scripts/serve.mjs     static file server for development
+scripts/fetch-prices.mjs   rebuild a year of prices from PSE
+scripts/verify-prices.mjs  check the bundled year against the live API
 test/                 node:test suites
 docs/CONCEPT.md       the product, the user, the demo
 docs/DECISIONS.md     decisions already made, with reasons

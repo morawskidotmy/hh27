@@ -3,18 +3,26 @@
 The backlog the loop executes, in order. One item per iteration unless an item is trivial.
 Every item ends with something checkable — a command, a number, or a rendered screen.
 
-**Next three:** fetch a year of prices · fetch a year of load · compute carbon intensity.
+**Next three:** fetch a year of load · compute carbon intensity · confirm the licence for
+energy-charts and put its attribution in the footer.
 
 ## Where the project is
 
-A running skeleton. One page shows a real PSE day (2026-12-13), lets you pick appliances,
-and places them on the cheapest feasible window, with the saving against a typical evening
-schedule. 14 tests pass with no install step.
+A running skeleton on real data. One page shows a real PSE day (2026-12-13), lets you pick
+appliances, and places them on the cheapest feasible window, with the saving against a
+typical evening schedule. The whole of 2025 is bundled as 35 040 quarter-hour prices in
+239 kB, with a script that rebuilds it and one that checks it against the live API.
+37 tests pass with no install step.
 
 ```bash
-npm test     # 14 tests, node --test
-npm run dev  # http://localhost:5173
+npm test              # 37 tests, node --test
+npm run dev           # http://localhost:5173
+npm run verify:data   # re-fetch 4 days from PSE, compare to the grosz
 ```
+
+What the 2025 series says, and what the product is built on: the year averages
+**441.87 zł/MWh**, ran from **−532.33** (19 June, 14:00) to **1 864.27** (2 June, 20:00),
+and **1 414 quarter-hours were negative**, 94% of them between 09:00 and 17:00.
 
 ## Phase 0 — research (done)
 
@@ -26,12 +34,12 @@ npm run dev  # http://localhost:5173
 
 ## Phase 1 — data
 
-- [ ] Fetch a full year of day-ahead prices into `src/data/prices-2025.csv` — a script under `scripts/` writes 35 040 rows, a spot check of three days against the live API matches to the grosz, and the file records its fetch date
+- [x] Fetch a full year of day-ahead prices into `src/data/prices-2025.csv` — `scripts/fetch-prices.mjs` writes 35 040 rows in 239 kB, `npm run verify:data` re-fetches four days and matched 384 of 384 rows at 0.00 PLN/MWh, and the header carries the fetch instant
 - [ ] Fetch a full year of national load into `src/data/load-2025.csv` — 35 040 rows, same spot check, documented in `DATA.md`
 - [ ] Compute carbon intensity for the year into `src/data/carbon-2025.csv` — generation mix times stated emission factors, values land in a plausible band (roughly 50–900 g CO₂/kWh), method written down next to the factors
 - [ ] Confirm the licence for energy-charts data and record the attribution string in `DATA.md` and in the interface footer
 - [ ] Transcribe 2026 tariffs for Tauron and PGE into `src/data/tariffs.json` — each entry carries its source URL and validity date, and a test asserts every tariff has an energy price, a distribution price and a fixed charge
-- [ ] A test that the bundled year is complete — no missing quarter-hours, no duplicate timestamps, no gaps longer than one slot
+- [x] A test that the bundled year is complete — `test/data.test.js`: 365 local days, 96 slots each except 92 on 2025-03-30 and 100 on 2025-10-26, no gap between consecutive instants, and the year's extremes pinned
 
 ## Phase 2 — the household
 

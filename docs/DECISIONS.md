@@ -128,3 +128,38 @@ English.
 loop's memory, and English keeps it consistent with the research it cites.
 
 **Cost.** Two vocabularies to keep in sync. The Polish labels live in one place per screen.
+
+## 2026-12-14 — A dense UTC price series; timestamps are not stored
+
+**Decision.** `src/data/prices-2025.csv` holds one price per row and nothing else. The
+header records `start-utc` and `step-minutes`; slot *i* starts at
+`start-utc + i × step-minutes`. The series is dense: every quarter-hour from local
+2025-01-01 00:00 to local 2026-01-01 00:00 is present, and a slot PSE does not report is
+carried forward and counted in the header (`filled: 0` today).
+
+**Why.** Three reasons. A dense series makes "no gaps, no duplicates" a property of the
+file's shape rather than a claim someone has to audit. It costs 239 kB instead of 1.4 MB
+for the same year, which matters on a phone and on a cold cache. And the timeline is UTC,
+so the two days the Polish clock changes are ordinary 92- and 100-slot stretches of one
+contiguous series instead of a special case in every loop. PSE's own local labels are
+unreliable (`02a:15` in the repeated hour), so `dtime_utc` is the only field we trust.
+
+**Cost.** A file of bare numbers cannot be read by eye, and an off-by-one slot shift is
+invisible to a human. Two guards: `npm run verify:data` re-fetches four days from PSE and
+compares to the grosz, and `test/data.test.js` pins the year's extremes, its mean, the
+negative price of 2025-01-01, and the slot count of every local day.
+
+## 2026-12-14 — The Polish clock rule is implemented, not imported
+
+**Decision.** `src/lib/warsaw.js` computes the Europe/Warsaw offset from the EU rule (last
+Sunday of March 01:00 UTC to last Sunday of October 01:00 UTC) instead of going through
+`Intl.DateTimeFormat` or the host's tz database.
+
+**Why.** The same function has to give the same answer in Node, in a browser, in a test
+and on a machine whose tz data is a year old. The rule is four lines and it is stable. It
+also lets a quarter-hour be converted to local time by arithmetic, 35 040 times a year
+replay, without constructing a formatter per call.
+
+**Cost.** If the EU ever abolishes the clock change, this file is wrong and the tz
+database would have been right. The rule is tested at the transitions of three different
+years, so the failure would be loud rather than silent.
