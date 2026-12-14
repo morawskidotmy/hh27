@@ -704,7 +704,9 @@ table.tariffs tr.row-current {
      cells then push the table past a 390 px screen. Tighter cells pay for it
      without dropping a column. */
   table.tariffs th,
-  table.tariffs td {
+  table.tariffs td,
+  table.plan th,
+  table.plan td {
     padding-left: 5px;
     padding-right: 5px;
   }
