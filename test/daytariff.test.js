@@ -7,6 +7,7 @@ import { COMPASS_CLASSES, parseCompassCsv } from '../src/lib/compass.js';
 import { dayClock } from '../src/lib/dayclock.js';
 import { classWindows, dayTariffFor, dayTariffPrices } from '../src/lib/daytariff.js';
 import { DEFAULT_ANSWERS, profileYear } from '../src/lib/profile.js';
+import { dayRoofFor } from '../src/lib/roofday.js';
 import { APPLIANCES, planDay, planFixed } from '../src/lib/schedule.js';
 import { parsePriceCsv } from '../src/lib/series.js';
 import { dynamicOptionFor, g14OptionFor, resolveTariffs, tariffName } from '../src/lib/tariff.js';
@@ -230,4 +231,70 @@ test('the dynamic contract on the household’s own network group keeps its own 
   }
   assert.equal(new Set(priced.zones).size, 1);
   assert.equal(priced.flat, false);
+});
+
+test('the roof turns the tariff price into the price of a flexible kilowatt-hour', () => {
+  const flat = builtDay(WORKDAY, new Array(96).fill(1000));
+  const clock = dayClock(flat.startUtc, 96);
+  // A 6 kWp roof's December noon: 0,5 kWh spare a quarter-hour, 10:00 to 12:00.
+  const surplusKwh = new Array(96).fill(0);
+  for (let slot = 40; slot < 48; slot++) surplusKwh[slot] = 0.5;
+  const roof = dayRoofFor({ productionKwh: new Array(96).fill(0.1), surplusKwh });
+
+  const bare = dayTariffFor({ option: byId('tauron-g11'), terms, day: flat, clock });
+  const priced = dayTariffFor({ option: byId('tauron-g11'), terms, day: flat, clock, roof });
+
+  // G11 is one price all day, so a plan has nothing to win — until the roof
+  // makes its sunny quarter-hours free, which is the whole point of the change.
+  assert.equal(bare.flat, true);
+  assert.equal(bare.window.tone, 'muted');
+  assert.equal(priced.flat, false);
+  assert.equal(priced.roof, true);
+  assert.equal(priced.window, null);
+
+  // The search minimises `prices`; the bill is computed on `tariffPrices`, which
+  // the roof must not touch.
+  assert.equal(priced.prices[40], 0);
+  assert.equal(priced.prices[39], bare.prices[39]);
+  assert.deepEqual(priced.tariffPrices, bare.prices);
+  assert.equal(priced.label, 'Cena z dachem (G11)');
+  assert.equal(priced.basis, 'jedna cena z siecią i opłatami, po odjęciu dachu');
+
+  // A roof with nothing to spend changes nothing at all.
+  const empty = dayTariffFor({
+    option: byId('tauron-g11'),
+    terms,
+    day: flat,
+    clock,
+    roof: dayRoofFor({ productionKwh: new Array(96).fill(0.1), surplusKwh: new Array(96).fill(0) }),
+  });
+  assert.equal(empty.roof, false);
+  assert.equal(empty.flat, true);
+  assert.equal(empty.label, 'Cena na G11');
+  assert.deepEqual(empty.prices, bare.prices);
+});
+
+test('a compass tariff keeps its window under a roof', () => {
+  const flat = builtDay(WORKDAY, new Array(96).fill(1000));
+  const clock = dayClock(flat.startUtc, 96);
+  const classes = new Array(96).fill(1);
+  for (let i = 24; i < 28; i++) classes[i] = 2;
+  const surplusKwh = new Array(96).fill(0);
+  for (let slot = 40; slot < 48; slot++) surplusKwh[slot] = 0.5;
+
+  const priced = dayTariffFor({
+    option: g14OptionFor(data, { operatorId: 'tauron' }),
+    terms,
+    day: flat,
+    compass: classes,
+    clock,
+    roof: dayRoofFor({ productionKwh: new Array(96).fill(0.1), surplusKwh }),
+  });
+
+  // The network's window is still the fact a household acts on, and the roof's
+  // own line sits under it.
+  assert.equal(priced.window.tone, 'warn');
+  assert.match(priced.window.text.replace(/\u00a0/g, ' '), /^Sieć droższa od 06:00 do 07:00: 0,3881 zł\/kWh \(S3\) zamiast 0,0893$/);
+  assert.equal(priced.prices[clock.slotAt('10:00')], 0);
+  assert.equal(priced.roof, true);
 });

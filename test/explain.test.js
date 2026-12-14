@@ -9,6 +9,7 @@ import { parsePriceCsv } from '../src/lib/series.js';
 import { DEFAULT_ANSWERS, profileYear } from '../src/lib/profile.js';
 import { APPLIANCES, NAIVE_TIMES, connectionKw, loadShape, planDay, planFixed } from '../src/lib/schedule.js';
 import { slotLabel } from '../src/lib/prices.js';
+import { roofedPrices, withRoofBill } from '../src/lib/roofday.js';
 
 const data = JSON.parse(await readFile(new URL('../src/data/tariffs.json', import.meta.url), 'utf8'));
 const day = JSON.parse(await readFile(new URL('../src/data/day-2026-12-13.json', import.meta.url), 'utf8'));
@@ -280,4 +281,54 @@ test('the explanation refuses what it cannot explain', () => {
     () => explainDayPlan({ naive, planned, prices: [100, 900], appliances: [] }),
     /unknown appliance washing/,
   );
+});
+
+test('a roofed plan is explained on the roof, and the rows still add up', () => {
+  // A December noon that pays 0,4 kWh a quarter-hour — a 6 kWp roof against a
+  // flat — over the bundled day. The plan has to move the cycles into it, and the
+  // rows have to say so in the roof's terms rather than in a price's.
+  const surplusKwh = new Array(96).fill(0);
+  for (let slot = 36; slot < 60; slot++) surplusKwh[slot] = 0.4;
+  const baseline = new Array(96).fill(0.3);
+  const fuseKw = connectionKw(FLAT);
+
+  const naive = withRoofBill(planFixed(day.prices, NAIVE_TIMES, WASH_AND_DISHWASHER, { baseline }), {
+    appliances: WASH_AND_DISHWASHER,
+    prices: day.prices,
+    surplusKwh,
+  });
+  const planned = withRoofBill(
+    planDay(roofedPrices(day.prices, surplusKwh), WASH_AND_DISHWASHER, { fuseKw, baseline }),
+    { appliances: WASH_AND_DISHWASHER, prices: day.prices, surplusKwh },
+  );
+  const why = explainDayPlan({
+    naive,
+    planned,
+    prices: day.prices,
+    appliances: WASH_AND_DISHWASHER,
+    fuseKw,
+    baseline,
+    surplusKwh,
+  });
+
+  // The plan moved into the sun, and the arm buys only what the roof leaves.
+  assert.ok(planned.placements.every((placement) => placement.startSlot >= 36 && placement.startSlot < 60));
+  assert.ok(planned.roofKwh > 0.5, `the roof covers ${planned.roofKwh} kWh`);
+  assert.ok(planned.cost < naive.cost);
+
+  // The rows are the plan's saving to the grosz, which is the property the
+  // shared surplus could break: each row's cost is its share of what was bought.
+  const rows = why.rows.reduce((sum, row) => sum + row.saving, 0);
+  assert.ok(Math.abs(rows - (naive.cost - planned.cost)) < 1e-9, `the rows say ${rows}, the plan ${naive.cost - planned.cost}`);
+
+  // Each row names the roof, because a price of zero on the chart is not a tariff.
+  for (const row of why.rows) {
+    assert.ok(row.roofKwh > 0, `${row.name} does not name the roof`);
+    assert.match(plain(describeRow(row)), /^Dach pokrywa .+ kWh/);
+  }
+
+  // Without the roof the same day keeps the cycles in the evening, so the move
+  // above is the roof's doing and not the price curve's.
+  const plainPlan = planDay(day.prices, WASH_AND_DISHWASHER, { fuseKw, baseline });
+  assert.ok(plainPlan.placements.some((placement) => placement.startSlot < 36 || placement.startSlot >= 60));
 });
