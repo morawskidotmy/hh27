@@ -329,6 +329,69 @@ table.plan tbody th {
   font-size: 1.3rem;
 }
 
+/* The explanation under the plan: one card per appliance, so the reason sits
+   next to the number it explains rather than in a paragraph about all of them. */
+.why {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(36, 48, 82, 0.7);
+}
+
+.why .subhead {
+  margin-top: 0;
+}
+
+.why-rows {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.why-row {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(11, 16, 32, 0.45);
+  border: 1px solid rgba(36, 48, 82, 0.6);
+}
+
+.why-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+}
+
+.why-head strong {
+  font-size: 0.95rem;
+}
+
+.why-head span {
+  font-size: 0.82rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.why-head em {
+  margin-left: auto;
+  font-style: normal;
+  font-weight: 600;
+  font-size: 0.95rem;
+  color: var(--green);
+  font-variant-numeric: tabular-nums;
+}
+
+.why-head em.is-cost {
+  color: var(--red);
+}
+
+.why-row p {
+  margin: 6px 0 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
 .fineprint {
   margin: 12px 0 0;
   font-size: 0.8rem;

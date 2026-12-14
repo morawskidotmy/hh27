@@ -1,5 +1,6 @@
 import { CURRENT_GROUPS, auditFor, fairnessFor, tariffName } from './lib/audit.js';
 import { parseCarbonCsv } from './lib/carbon.js';
+import { describeRow, explainDayPlan } from './lib/explain.js';
 import { carbon, kwh, money, num, zlPerMwh } from './lib/format.js';
 import { parseLoadCsv } from './lib/load.js';
 import { FULL_YEAR_DAYS, MeterError, parseMeterCsv } from './lib/meter.js';
@@ -724,6 +725,36 @@ function renderPlan() {
   const overFuse = naive.peakKw > fuseKw + 1e-9;
   const savedKg = naive.carbonKg - planned.carbonKg;
   const carbonPercent = naive.carbonKg > 0 ? Math.round((savedKg / naive.carbonKg) * 100) : 0;
+
+  // Why each cycle stands where it stands, on the same objective the search
+  // minimised: the usual hour it beat, the start that came second, and the one
+  // the fuse ruled out. The rows add up to the saving above them.
+  const reasons = explainDayPlan({
+    naive,
+    planned,
+    prices,
+    appliances,
+    fuseKw,
+    baseline,
+    carbon: carbonDay,
+    carbonPrice: trade.carbonPrice,
+  });
+  el('why').innerHTML = reasons.rows
+    .map((row) => {
+      // A joint optimum can make one cycle dearer so that another gains more, so
+      // the row's own change carries its sign rather than assuming a saving.
+      const change = row.saving > 0.005 ? `−${money(row.saving)}` : row.saving < -0.005 ? `+${money(-row.saving)}` : money(0);
+      return `
+      <li class="why-row">
+        <div class="why-head">
+          <strong>${row.name}</strong>
+          <span>${row.startSlot === row.usualSlot ? slotLabel(row.startSlot) : `${slotLabel(row.startSlot)} zamiast ${slotLabel(row.usualSlot)}`}</span>
+          <em class="${row.saving < -0.005 ? 'is-cost' : ''}">${change}</em>
+        </div>
+        <p>${describeRow(row)}</p>
+      </li>`;
+    })
+    .join('');
 
   el('summary').innerHTML = `
     <div class="summary-row">
