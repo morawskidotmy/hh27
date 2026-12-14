@@ -8,7 +8,7 @@ import { backtest, dailyLoads, dayTypeOf, describeBacktest, describeForecast, fo
 import { carbon, kwh, money, num, zlPerMwh, zlPerMwhValue } from './lib/format.js';
 import { parseLoadCsv } from './lib/load.js';
 import { FULL_YEAR_DAYS, MeterError, parseMeterCsv } from './lib/meter.js';
-import { billPlanYear } from './lib/plan-year.js';
+import { describePlanYear, planYearForOptions } from './lib/plan-year.js';
 import { DEFAULT_ANSWERS, QUESTIONS, describeHousehold, profileFor, profileYear } from './lib/profile.js';
 import { SLOT_HOURS, priceStats } from './lib/prices.js';
 import { scaleFor } from './lib/scale.js';
@@ -1216,6 +1216,11 @@ function renderPlan() {
  * The year the day plan is a sample of: the same 365 days the audit prices, the
  * same cycles, the same fuse. Deferred like the fairness panel, because a year
  * of days takes about a tenth of a second and the report should paint first.
+ *
+ * Every tariff is solved on its own marginal price, so a row says what the best
+ * plan on that offer is worth on that offer. The cards around this one — the scale
+ * view, the carbon sentence — read the row of the tariff the household is on,
+ * which is the exchange-priced plan for a flat group.
  */
 function refreshPlanYear() {
   const key = JSON.stringify([state.answers, state.operatorId, state.currentGroup, state.phases]);
@@ -1224,34 +1229,35 @@ function refreshPlanYear() {
   el('plan-year').textContent = 'Liczę, ile plan jest wart w całym roku…';
   clearTimeout(planYearTimer);
   planYearTimer = setTimeout(() => {
-    // Both ends of the slider over the whole year: the money-first plan is the
-    // one every other card quotes, and the clean-first plan is what the sentence
-    // under the slider is measured against.
+    const { rows } = planYearForOptions({
+      answers: state.answers,
+      prices: state.priceYear,
+      options: state.audit.rows.map((row) => row.option),
+      terms: state.terms,
+      timeline: state.timeline,
+      phases: state.phases,
+      compass: state.compass,
+    });
+    const currentOption = state.audit.rows.find((row) => row.isCurrent)?.option;
+    const current = rows.find((row) => row.option.id === currentOption?.id) ?? rows[0];
+    // Both ends of the slider over the whole year, on the objective of the row the
+    // cards quote: its money-first plan is the plan above, and the clean-first one
+    // is what the sentence under the slider is measured against.
     const trade = planYearTradeoff({
       answers: state.answers,
       prices: state.priceYear,
       carbon: state.carbon,
       timeline: state.timeline,
+      objective: current.objective,
     });
-    const plan = trade.cheapest;
-    const rows = billPlanYear({
-      plan,
-      options: state.audit.rows.map((row) => row.option),
-      terms: state.terms,
-      timeline: state.timeline,
-      phases: state.phases,
-      index: state.priceYear.values,
-      compass: state.compass,
-    });
-    state.planYear = { plan, rows, trade };
+    state.planYear = { plan: current.plan, current, rows, trade };
     state.planYearKey = key;
     renderPlanYear();
   }, 60);
 }
 
 function renderPlanYear() {
-  const { plan, rows, trade } = state.planYear;
-  const audit = state.audit;
+  const { plan, current, rows, trade } = state.planYear;
 
   if (plan.loads.length === 0) {
     el('plan-year').textContent = 'Bez pralki, zmywarki i auta nie ma czego przesuwać — plan w roku nie istnieje.';
@@ -1259,61 +1265,14 @@ function renderPlanYear() {
     return;
   }
 
-  const label = { washing: 'praniach', dishwasher: 'cyklach zmywarki', ev: 'ładowaniach' };
-  const counts = plan.loads.map((load) => `${load.cycles} ${label[load.id] ?? 'cykli'}`);
-  const list = counts.length === 1 ? counts[0] : `${counts.slice(0, -1).join(', ')} i ${counts[counts.length - 1]}`;
-  const dynamic = rows.find(
-    (row) => row.option.indexEnergy !== undefined && row.option.networkGroup === state.currentGroup,
-  );
-  const g14 = rows.find((row) => row.option.zoneSource === 'compass');
-  const zone = rows.find((row) => row.option.group === 'G12w');
-  const parts = [`W całym roku 2025 plan przenosi ${kwh(Math.round(plan.planned.kwh))} w ${list}.`];
-
-  if (dynamic !== undefined && audit.dynamic !== null) {
-    const premium = audit.dynamic.bill.gross - audit.current.bill.gross;
-    const covered = premium > 0 ? (dynamic.saving / premium) * 100 : 0;
-    const left = premium - dynamic.saving;
-    parts.push(
-      `Na umowie dynamicznej jest wart ${money(dynamic.saving)}, czyli ${num(Math.round(covered))}% z ${money(premium)}, ` +
-        `które ta umowa dodaje przy niezmienionych nawykach` +
-        (left > 0
-          ? ` — po planie zostaje jeszcze ${money(left)} różnicy.`
-          : ` — po planie umowa dynamiczna jest o ${money(-left)} tańsza.`),
-    );
-  }
-
-  // The compass row's saving is smaller on purpose: the plan is solved on the
-  // exchange price, so it chases the cheapest quarter-hour rather than the
-  // cheapest network class. Saying so is cheaper than pretending otherwise.
-  if (g14 !== undefined) {
-    parts.push(
-      `Na sieci G14dynamic ten sam plan jest wart ${money(g14.saving)}, bo plan idzie za ceną giełdową, ` +
-        'a nie za klasą kompasu — to osobne zadanie i osobna liczba.',
-    );
-  }
-
-  if (zone !== undefined) {
-    parts.push(`Na G12w daje ${money(zone.saving)}, a na G11 nic: jedna strefa to jedna cena.`);
-  }
-
-  if (plan.naive.capacityViolations > 0) {
-    parts.push(`Bez planu przyłącze przekracza ${plan.naive.capacityViolations} kwadransów roku, z planem ani jednego.`);
-  }
-
-  // What the slider is worth over the year, in the same breath as what the plan
-  // is worth at all: the second number is small on purpose, because price and
-  // intensity point at the same hours.
-  if (trade.savedKg > 0.05) {
-    parts.push(
-      `Emisja elastycznych cykli spada z ${carbon(trade.cheapest.naive.carbonKg)} wieczorem do ${carbon(
-        trade.cheapest.planned.carbonKg,
-      )} przy najtańszym planie; przesunięcie go na najczystsze godziny oszczędza jeszcze ${carbon(
-        trade.savedKg,
-      )} i kosztuje ${money(trade.extraCost)} — cena i emisja wskazują prawie te same godziny.`,
-    );
-  }
-
-  el('plan-year').textContent = parts.join(' ');
+  const audit = state.audit;
+  el('plan-year').textContent = describePlanYear({
+    plan,
+    rows,
+    current,
+    premium: audit.dynamic === null ? null : audit.dynamic.bill.gross - audit.current.bill.gross,
+    trade,
+  });
   renderScale();
 }
 

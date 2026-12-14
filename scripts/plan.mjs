@@ -24,11 +24,11 @@ import { readFile } from 'node:fs/promises';
 import { auditFor, tariffName } from '../src/lib/audit.js';
 import { parseCarbonCsv } from '../src/lib/carbon.js';
 import { parseCompassCsv } from '../src/lib/compass.js';
-import { billPlanYear } from '../src/lib/plan-year.js';
+import { planYearForOptions } from '../src/lib/plan-year.js';
 import { parsePriceCsv } from '../src/lib/series.js';
 import { describeAnswers, profileYear } from '../src/lib/profile.js';
 import { connectionKw } from '../src/lib/schedule.js';
-import { resolveTariffs } from '../src/lib/tariff.js';
+import { marginalPricesFor, resolveTariffs } from '../src/lib/tariff.js';
 import { planYearTradeoff } from '../src/lib/tradeoff.js';
 import { localDateKey } from '../src/lib/warsaw.js';
 import { answersFromArgs, pln, whole } from './lib/answers.mjs';
@@ -53,12 +53,16 @@ const kw = (value) => value.toFixed(2).replace(/\.?0+$/, '').replace('.', ',');
 /** A mass in kg: a year's cycles are hundreds, a day's are single digits. */
 const kg = (value) => `${value >= 100 ? whole(value) : value.toFixed(1).replace('.', ',')} kg`;
 
-const trade = planYearTradeoff({ answers, prices, carbon, timeline, fuseKw });
-const plan = trade.cheapest;
-const totalCycles = plan.loads.reduce((sum, load) => sum + load.cycles, 0);
 const audit = auditFor({ answers, data, priceYear: prices, compass, operatorId: operator, currentGroup: 'G11', phases, timeline });
 const mine = audit.rows.map((row) => row.option);
-const rows = billPlanYear({ plan, options: mine, terms, timeline, phases, index: prices.values, compass });
+// Every tariff is planned on its own marginal price, so each row is the best that
+// offer can do rather than the same plan read against a different bill.
+const { rows } = planYearForOptions({ answers, prices, options: mine, terms, timeline, phases, compass, fuseKw });
+const current = rows.find((row) => row.option.group === audit.currentGroup && row.option.indexEnergy === undefined) ?? rows[0];
+const plan = current.plan;
+const objective = marginalPricesFor(current.option, terms, timeline, { index: prices.values, compass });
+const trade = planYearTradeoff({ answers, prices, carbon, timeline, fuseKw, objective });
+const totalCycles = plan.loads.reduce((sum, load) => sum + load.cycles, 0);
 
 console.log(`Plan na rok ${localDateKey(timeline.startUtc).slice(0, 4)}, ceny PSE co kwadrans, ${plan.days} dni.`);
 console.log(describeAnswers(answers));
@@ -92,7 +96,7 @@ if (plan.naive.carbonKg !== null) {
   );
 }
 
-console.log('\nRachunek za same elastyczne obciążenia, brutto (z VAT i akcyzą):');
+console.log('\nRachunek za same elastyczne obciążenia, brutto (z VAT i akcyzą), każda taryfa z własnym planem:');
 console.log(`${'Taryfa'.padEnd(34)}${'Bez planu'.padStart(11)}${'Z planem'.padStart(11)}${'Różnica'.padStart(11)}`);
 for (const row of [...rows].sort((a, b) => a.planned - b.planned)) {
   const name = `${tariffName(row.option)}${row.option.indexEnergy === undefined ? '' : ''}`;
@@ -142,16 +146,18 @@ if (dynamic !== undefined && audit.dynamic !== null) {
   );
 }
 
-// The compass row: the same plan, priced on a network charge that follows the
-// system operator's recommendation instead of the clock. It is solved on the
-// exchange price, so this number is what the plan is worth *without* chasing
-// the compass — the honest floor for a G14dynamic household.
+// The compass row, twice: the plan that follows the classes PSE published, and
+// the plan that only follows the exchange. The difference is what the compass is
+// worth to a household that plans for it.
 const g14 = rows.find((row) => row.option.zoneSource === 'compass');
 if (g14 !== undefined) {
+  const gain = g14.saving - g14.savingOnExchange;
   console.log(
-    `\nNa sieci G14dynamic (kompas PSE) ten sam plan jest wart ${pln(g14.saving)} zł. ` +
-      'Plan idzie za ceną giełdową, nie za klasą kompasu, więc to dolna granica: godziny S3 kosztują ' +
-      '0,3881 zł/kWh netto i plan ich nie unika z definicji.',
+    `\nNa sieci G14dynamic (kompas PSE) plan ułożony pod jej klasy jest wart ${pln(g14.saving)} zł, ` +
+      `o ${pln(gain)} zł więcej niż plan ułożony pod samą cenę giełdową (${pln(g14.savingOnExchange)} zł). ` +
+      (gain > 0.005
+        ? 'Kompas przenosi część kosztu sieci z godziny na godzinę, więc plan, który go czyta, unika klas S3 i S4.'
+        : 'W tym gospodarstwie kompas nie zmienia planu: cena giełdowa już wypycha cykle z godzin S3.'),
   );
 }
 

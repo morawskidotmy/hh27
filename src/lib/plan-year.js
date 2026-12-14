@@ -27,10 +27,11 @@
  */
 
 import { calendarFor } from './calendar.js';
+import { carbon as grams, kwh as kwhText, money, num } from './format.js';
 import { SLOT_HOURS } from './prices.js';
 import { profileFor, normalizeAnswers } from './profile.js';
 import { APPLIANCES, NAIVE_TIMES, connectionKw, loadShape, schedule } from './schedule.js';
-import { billFor, zonesFor } from './tariff.js';
+import { billFor, marginalPricesFor, zonesFor } from './tariff.js';
 
 /** Annual energy of the flexible components, from `profile.js`'s budgets. */
 const BUDGET = {
@@ -97,6 +98,12 @@ export function flexibleLoads(answers) {
 /**
  * Plan a whole year of cycles, at the usual times and at the best ones.
  *
+ * `objective` is the price series the search minimises, in PLN/MWh, when the bill
+ * to lower is not the exchange price alone — `marginalPricesFor` in `tariff.js`
+ * builds the one a tariff actually charges. The two arms' `cost` stays the energy
+ * at the exchange price either way, so plans for different tariffs remain
+ * comparable; the money each tariff really pays comes from `billFor`.
+ *
  * @param {object} input
  * @param {Partial<import('./profile.js').Answers>} input.answers
  * @param {{startUtc: number, values: number[]}} input.prices
@@ -105,9 +112,19 @@ export function flexibleLoads(answers) {
  * @param {Record<string, string>} [input.naiveTimes]
  * @param {{startUtc: number, values: number[]}|null} [input.carbon] the carbon year, for the second axis
  * @param {number} [input.carbonPrice]      zł per kg CO2eq the plan is willing to pay
+ * @param {number[]|null} [input.objective] PLN/MWh per slot the search minimises, default `prices`
  * @returns {PlanYear}
  */
-export function planYearFor({ answers: input, prices, timeline, fuseKw = null, naiveTimes = NAIVE_TIMES, carbon = null, carbonPrice = 0 }) {
+export function planYearFor({
+  answers: input,
+  prices,
+  timeline,
+  fuseKw = null,
+  naiveTimes = NAIVE_TIMES,
+  carbon = null,
+  carbonPrice = 0,
+  objective = null,
+}) {
   const answers = normalizeAnswers(input);
   // The house without its flexible loads: what the plan cannot move.
   const profile = profileFor({ ...answers, appliances: [], car: 'none' }, timeline);
@@ -115,6 +132,7 @@ export function planYearFor({ answers: input, prices, timeline, fuseKw = null, n
   if (timeline.startUtc !== prices.startUtc) throw new Error('the price year does not start on the profile timeline');
   if (profile.kwhPerSlot.length !== slots) throw new Error(`${profile.kwhPerSlot.length} profile slots for ${slots} prices`);
   if (carbon !== null && carbon.values.length !== slots) throw new Error(`${carbon.values.length} carbon slots for ${slots} prices`);
+  if (objective !== null && objective.length !== slots) throw new Error(`${objective.length} objective values for ${slots} prices`);
 
   const calendar = calendarFor(timeline, slots);
   const fuse = fuseKw ?? connectionKw(answers);
@@ -203,6 +221,7 @@ export function planYearFor({ answers: input, prices, timeline, fuseKw = null, n
       baseline: plannedUsage.slice(sliceStart, sliceEnd),
       carbon: carbon === null ? null : carbon.values.slice(sliceStart, sliceEnd),
       carbonPrice,
+      objective: objective === null ? null : objective.slice(sliceStart, sliceEnd),
     });
     if (!result.feasible) {
       infeasibleDays++;
@@ -330,33 +349,156 @@ function cycleOn(d, cycles, days) {
 }
 
 /**
- * Bill both arms of a planned year under each candidate tariff, so a reader can
- * see what the plan is worth on the contract they are on and on the one they are
- * being offered.
+ * Plan the year once per candidate tariff, on that tariff's own marginal price,
+ * and bill both arms of each plan.
+ *
+ * The plan a household should run depends on what its tariff charges, not on what
+ * the exchange does: G12w charges a workday noon at its peak rate and a Saturday
+ * noon at its off-peak one, and G14dynamic charges the network class PSE named for
+ * the hour. So every row is solved on `marginalPricesFor(option)` — the seller's
+ * energy price, the operator's network charge of the same zone, the levies and the
+ * excise — and the row's saving is what that tariff's own plan is worth on that
+ * tariff. A reader comparing offers is then comparing the best each offer can do,
+ * which is the question a switch actually asks.
+ *
+ * The two arms still move the same energy and the same cycles, so the difference
+ * between `naive` and `planned` is timing alone. `plan.naive.kwhPerSlot` is the
+ * same array for every row — the usual evening does not depend on the tariff — but
+ * it is billed under each row's own zones.
+ *
+ * `savingOnExchange` is what the plan solved on the exchange price alone would be
+ * worth on the same row, so the difference between the two numbers is exactly what
+ * it is worth to plan for the tariff: nothing on G11, where the network charge is
+ * the same in every hour, and the price of following the compass on G14dynamic.
  *
  * @param {object} input
- * @param {PlanYear} input.plan
+ * @param {Partial<import('./profile.js').Answers>} input.answers
+ * @param {{startUtc: number, values: number[]}} input.prices     the exchange year
  * @param {import('./tariff.js').TariffOption[]} input.options
  * @param {import('./tariff.js').TariffTerms} input.terms
  * @param {{startUtc: number, stepMinutes: number, slots?: number}} input.timeline
  * @param {'singlePhase'|'threePhase'} [input.phases]
- * @param {number[] | null} [input.index] the price year, for a dynamic option
  * @param {{startUtc: number, values: number[]} | null} [input.compass] the compass year, for a G14dynamic option
- * @returns {{option: import('./tariff.js').TariffOption, naive: number, planned: number, saving: number}[]}
+ * @param {number} [input.fuseKw]
+ * @returns {{rows: {option: import('./tariff.js').TariffOption, plan: PlanYear, objective: number[]|null, naive: number, planned: number, saving: number, savingOnExchange: number}[]}}
  */
-export function billPlanYear({ plan, options, terms, timeline, phases = 'singlePhase', index = null, compass = null }) {
-  const slots = plan.naive.kwhPerSlot.length;
-  return options.map((option) => {
-    const settings = {
-      phases,
-      zones: zonesFor(option, timeline, slots, compass),
-      ...(option.indexEnergy === undefined ? {} : { index }),
-    };
-    if (option.indexEnergy !== undefined && index === null) {
-      throw new Error(`${option.id}: the dynamic price needs its index series`);
-    }
+export function planYearForOptions({
+  answers,
+  prices,
+  options,
+  terms,
+  timeline,
+  phases = 'singlePhase',
+  compass = null,
+  fuseKw = null,
+}) {
+  const slots = prices.values.length;
+  const exchange = planYearFor({ answers, prices, timeline, fuseKw });
+  const rows = options.map((option) => {
+    const zones = zonesFor(option, timeline, slots, compass);
+    const marginal = marginalPricesFor(option, terms, timeline, { slots, zones, index: prices.values });
+    // A tariff that charges the same in every hour — G11, and any regulated group
+    // whose price list does not follow the market — gives a plan nothing to
+    // optimise: every placement costs the same, so the search would return the
+    // earliest one and call it the cheapest. Such a row keeps the exchange-priced
+    // plan instead, which is the plan the day card draws, the one the scale view
+    // counts, and the one the next offer would pay for.
+    const objective = marginal.some((price) => price !== marginal[0]) ? marginal : null;
+    const plan = objective === null ? exchange : planYearFor({ answers, prices, timeline, fuseKw, objective });
+    const settings = { phases, zones, ...(option.indexEnergy === undefined ? {} : { index: prices.values }) };
     const naive = billFor(plan.naive.kwhPerSlot, timeline, option, terms, settings).gross;
     const planned = billFor(plan.planned.kwhPerSlot, timeline, option, terms, settings).gross;
-    return { option, naive, planned, saving: naive - planned };
+    const onExchange = billFor(exchange.planned.kwhPerSlot, timeline, option, terms, settings).gross;
+    return { option, plan, objective, naive, planned, saving: naive - planned, savingOnExchange: naive - onExchange };
   });
+  return { rows };
+}
+
+/**
+ * The plan-year card's sentence: what a year of moving the wash, the dishwasher
+ * and the car is worth, on the tariff the household is on and on the ones it is
+ * being offered.
+ *
+ * The copy lives here rather than in the page for the same reason
+ * `describeTradeoff` does — a test can print it, so the sentence and the numbers
+ * cannot drift apart — and because the sentence is the product's argument: the
+ * plan is worth something, here is how much of each offer it pays for, and here
+ * is the one place where a tariff's own prices move it further.
+ *
+ * @param {object} input
+ * @param {PlanYear} input.plan
+ * @param {{option: import('./tariff.js').TariffOption, plan: PlanYear, objective: number[]|null, naive: number, planned: number, saving: number, savingOnExchange: number}[]} input.rows
+ * @param {{option: import('./tariff.js').TariffOption, plan: PlanYear, saving: number, savingOnExchange: number}} input.current the tariff the household is on
+ * @param {number|null} [input.premium] what the dynamic contract costs above the current tariff at unchanged habits, null without one
+ * @param {{cheapest: PlanYear, savedKg: number, extraCost: number}|null} [input.trade]
+ * @returns {string}
+ */
+export function describePlanYear({ plan, rows, current, premium = null, trade = null }) {
+  const plural = { washing: 'praniach', dishwasher: 'cyklach zmywarki', ev: 'ładowaniach' };
+  const counts = plan.loads.map((load) => `${load.cycles} ${plural[load.id] ?? 'cykli'}`);
+  const list = counts.length === 1 ? counts[0] : `${counts.slice(0, -1).join(', ')} i ${counts[counts.length - 1]}`;
+  const parts = [`W całym roku 2025 plan przenosi ${kwhText(Math.round(plan.planned.kwh))} w ${list}.`];
+
+  const dynamic = rows.find(
+    (row) => row.option.indexEnergy !== undefined && row.option.networkGroup === current.option.group,
+  );
+  if (dynamic !== undefined && premium !== null) {
+    const covered = premium > 0 ? (dynamic.saving / premium) * 100 : 0;
+    const left = premium - dynamic.saving;
+    parts.push(
+      `Na umowie dynamicznej jest wart ${money(dynamic.saving)}, czyli ${num(Math.round(covered))}% z ${money(premium)}, ` +
+        `które ta umowa dodaje przy niezmienionych nawykach` +
+        (left > 0
+          ? ` — po planie zostaje jeszcze ${money(left)} różnicy.`
+          : ` — po planie umowa dynamiczna jest o ${money(-left)} tańsza.`),
+    );
+  }
+
+  // Each offer's own plan, against the plan that follows the exchange alone. The
+  // gap is the price of reading the tariff, and it is worth naming for the two
+  // rows where it is not zero: the compass classes, which have nothing to do with
+  // the exchange, and G12w, whose workday noon is its peak rate while the exchange
+  // is often cheapest then. G11 has one price all year, so its row cannot move.
+  const worth = (row) => {
+    const gain = row.saving - row.savingOnExchange;
+    return `${money(row.saving)}` + (gain > 0.05 ? ` (o ${money(gain)} więcej niż plan ułożony pod cenę giełdową)` : '');
+  };
+  const offers = [];
+  const g14 = rows.find((row) => row.option.zoneSource === 'compass');
+  if (g14 !== undefined) offers.push(`na sieci G14dynamic ${worth(g14)}`);
+  const zone = rows.find((row) => row.option.group === 'G12w');
+  if (zone !== undefined) offers.push(`na G12w ${worth(zone)}`);
+  if (offers.length > 0) {
+    parts.push(
+      `Każda taryfa ma własny plan: ${offers.join(', ')}` +
+        (current.option.group === 'G11' ? ', a na G11 nic — jedna strefa to jedna cena.' : '.'),
+    );
+  }
+
+  if (plan.naive.capacityViolations > 0) {
+    parts.push(`Bez planu przyłącze przekracza ${plan.naive.capacityViolations} kwadransów roku, z planem ani jednego.`);
+  }
+
+  // What the slider is worth over the year, in the same breath as what the plan
+  // is worth at all: the second number is small on purpose, because price and
+  // intensity point at the same hours. The price is the exchange money, which is
+  // not what the search minimised once the objective is a tariff's marginal price,
+  // so the clean-first plan can come out cheaper — the sentence says which.
+  if (trade !== null && trade.savedKg > 0.05) {
+    const price =
+      trade.extraCost > 0.005
+        ? ` i kosztuje ${money(trade.extraCost)}`
+        : trade.extraCost < -0.005
+          ? ` i jest o ${money(-trade.extraCost)} tańszy w cenie energii`
+          : ' i nic nie kosztuje w cenie energii';
+    parts.push(
+      `Emisja elastycznych cykli spada z ${grams(trade.cheapest.naive.carbonKg)} wieczorem do ${grams(
+        trade.cheapest.planned.carbonKg,
+      )} przy najtańszym planie; przesunięcie go na najczystsze godziny oszczędza jeszcze ${grams(
+        trade.savedKg,
+      )}${price} — cena i emisja wskazują prawie te same godziny.`,
+    );
+  }
+
+  return parts.join(' ');
 }

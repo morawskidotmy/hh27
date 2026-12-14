@@ -160,18 +160,28 @@ export function loadWindow(appliance, slotMinutes = SLOT_MINUTES, clock = null) 
  * without either number losing its meaning. `docs/DECISIONS.md` has the units
  * and why the slider is a shadow price rather than a weighted score.
  *
+ * **Which price the search minimises.** `prices` is the exchange price and it is
+ * what `cost` reports; `objective`, when given, is what the search minimises
+ * instead. They differ when the bill a plan has to lower is not the exchange
+ * price alone: a zone tariff charges its own energy price and its own network
+ * charge per zone, and G14dynamic charges a network class that has nothing to do
+ * with the exchange at all. `marginalPricesFor` in `tariff.js` builds that series,
+ * and a plan solved on it is the cheapest bill for that tariff, while `cost` stays
+ * comparable across tariffs because it is still the energy at the exchange price.
+ *
  * Returns `feasible: false` and no placements when no combination fits, which is
  * a fact about the household's connection that the caller must show rather than
  * hide.
  *
  * @param {object} input
- * @param {number[]} input.prices          PLN/MWh per slot
+ * @param {number[]} input.prices          PLN/MWh per slot, the exchange price
  * @param {Load[]} input.loads
  * @param {number} [input.fuseKw]          shared capacity, default unlimited
  * @param {number[]|null} [input.baseline] kW per slot that cannot move
  * @param {number} [input.slotMinutes]
  * @param {number[]|null} [input.carbon]   g CO2eq/kWh per slot, the second axis
  * @param {number} [input.carbonPrice]     zł per kg CO2eq, the shadow price
+ * @param {number[]|null} [input.objective] PLN/MWh per slot the search minimises, default `prices`
  * @returns {{placements: Placement[], cost: number, kwh: number, peakKw: number, carbonKg: number|null, feasible: boolean}}
  */
 export function schedule({
@@ -182,6 +192,7 @@ export function schedule({
   slotMinutes = SLOT_MINUTES,
   carbon = null,
   carbonPrice = 0,
+  objective = null,
 }) {
   const n = prices.length;
   if (baseline !== null && baseline.length !== n) {
@@ -190,13 +201,17 @@ export function schedule({
   if (carbon !== null && carbon.length !== n) {
     throw new Error(`${carbon.length} carbon values for ${n} slots`);
   }
+  if (objective !== null && objective.length !== n) {
+    throw new Error(`${objective.length} objective values for ${n} slots`);
+  }
   if (carbon === null && carbonPrice !== 0) {
     throw new Error('a carbon price needs the carbon series it prices');
   }
 
   // What the search minimises, in PLN/MWh. Equal to `prices` when there is only
   // one objective, so the single-objective path allocates nothing.
-  const objective = carbon === null || carbonPrice === 0 ? prices : prices.map((price, i) => price + carbonPrice * carbon[i]);
+  const base = objective ?? prices;
+  const blended = carbon === null || carbonPrice === 0 ? base : base.map((price, i) => price + carbonPrice * carbon[i]);
 
   if (loads.length === 0) {
     return { placements: [], cost: 0, kwh: 0, peakKw: peakOf(baseline), carbonKg: carbon === null ? null : 0, feasible: true };
@@ -205,7 +220,7 @@ export function schedule({
   const usage = new Float64Array(n);
   if (baseline !== null) for (let i = 0; i < n; i++) usage[i] = baseline[i];
 
-  const candidates = loads.map((load) => candidatesFor(load, prices, objective, carbon, slotMinutes));
+  const candidates = loads.map((load) => candidatesFor(load, prices, blended, carbon, slotMinutes));
 
   // Fewest feasible starts first: the most constrained load prunes the most.
   const order = loads.map((_, index) => index).sort((a, b) => candidates[a].length - candidates[b].length);
@@ -247,9 +262,16 @@ export function schedule({
     const load = loads[index];
     const list = candidates[index];
     const slack = bound[k + 1];
+    // Without a carbon series nothing breaks a tie — the leaf keeps a plan only
+    // when it is cheaper, or equally cheap with fewer grams — so an equal score is
+    // pruned instead of explored. That is what keeps a zone tariff fast: G12w
+    // charges every off-peak quarter-hour the same price, so a wash has sixty
+    // starts with an identical score and only the first has to be tried.
+    const tieWins = carbon !== null;
 
     for (const candidate of list) {
-      if (score + candidate.score + slack > best) break;
+      const reachable = score + candidate.score + slack;
+      if (tieWins ? reachable > best : reachable >= best) break;
       if (!fits(usage, load.shape, candidate.start, fuseKw)) continue;
 
       add(usage, load.shape, candidate.start, 1);

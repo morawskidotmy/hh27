@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 import { auditFor } from '../src/lib/audit.js';
-import { billPlanYear, flexibleLoads, planYearFor } from '../src/lib/plan-year.js';
+import { flexibleLoads, planYearFor, planYearForOptions } from '../src/lib/plan-year.js';
 import { DEFAULT_ANSWERS, profileYear } from '../src/lib/profile.js';
 import { parsePriceCsv } from '../src/lib/series.js';
 import { dynamicOptionFor, resolveTariffs } from '../src/lib/tariff.js';
@@ -32,6 +32,17 @@ function optionsFor(operatorId) {
   const mine = options.filter((option) => option.operatorName === operatorName);
   const dynamic = dynamicOptionFor(data, { operatorId, group: 'G11' });
   return [...mine, dynamic];
+}
+
+/**
+ * Every row of the plan table for a household, each tariff solved on its own
+ * marginal price. These tests read the rows the page and the CLI print.
+ *
+ * @param {import('../src/lib/profile.js').Answers} answers
+ * @param {{fuseKw?: number}} [options]
+ */
+function planRows(answers, { fuseKw } = {}) {
+  return planYearForOptions({ answers, prices, options: optionsFor('tauron'), terms, timeline, fuseKw }).rows;
 }
 
 test('the year covers 365 local days, whatever the clock does', () => {
@@ -87,14 +98,14 @@ test('the cycles come from the household, not from a fixed list', () => {
 });
 
 test('a flat tariff makes the plan worth nothing, which is the point of a zone tariff', () => {
-  const rows = billPlanYear({ plan: flat, options: optionsFor('tauron'), terms, timeline, index: prices.values });
+  const rows = planRows(DEFAULT_ANSWERS);
   const g11 = rows.find((row) => row.option.group === 'G11');
   assert.ok(g11, 'G11 should be priced');
   assert.ok(Math.abs(g11.saving) < 0.01, `G11 pays the same whatever the hour, got ${g11.saving}`);
 });
 
 test('the flat of four saves 205 zł a year on the dynamic contract, 71% of its premium', () => {
-  const rows = billPlanYear({ plan: flat, options: optionsFor('tauron'), terms, timeline, index: prices.values });
+  const rows = planRows(DEFAULT_ANSWERS);
   const dynamic = rows.find((row) => row.option.indexEnergy !== undefined);
   assert.ok(dynamic, 'the dynamic contract should be priced');
   assert.equal(dynamic.saving.toFixed(2), '205.07', 'PLAN.md quotes this figure');
@@ -109,7 +120,7 @@ test('the flat of four saves 205 zł a year on the dynamic contract, 71% of its 
 });
 
 test('the house with a car saves four figures on a zone tariff', () => {
-  const rows = billPlanYear({ plan: house, options: optionsFor('tauron'), terms, timeline, index: prices.values });
+  const rows = planRows(HOUSE_WITH_CAR);
   const g12w = rows.find((row) => row.option.group === 'G12w');
   const dynamic = rows.find((row) => row.option.indexEnergy !== undefined);
   assert.ok(g12w.saving > 900, `G12w should be worth ${g12w.saving.toFixed(2)}`);
@@ -123,8 +134,7 @@ test('the closest panel household still does not pay for the dynamic contract', 
   // its saving falls 3 grosze short of the premium. If a change flips it, the
   // sentence in PLAN.md and DECISIONS.md is wrong, not the code.
   const gas = { ...DEFAULT_ANSWERS, people: 5, cooking: 'gas' };
-  const plan = planYearFor({ answers: gas, prices, timeline });
-  const rows = billPlanYear({ plan, options: optionsFor('tauron'), terms, timeline, index: prices.values });
+  const rows = planRows(gas);
   const dynamic = rows.find((row) => row.option.indexEnergy !== undefined);
   const audit = auditFor({ answers: gas, data, priceYear: prices, operatorId: 'tauron', currentGroup: 'G11' });
   const premium = audit.dynamic.bill.gross - audit.current.bill.gross;
@@ -139,8 +149,8 @@ test('a smaller fuse costs money and is still never broken', () => {
   assert.equal(tight.planned.deadlineViolations, 0);
   assert.equal(tight.infeasibleDays, 0, '3.7 kW still fits a wash and a dishwasher one at a time');
 
-  const roomy = billPlanYear({ plan: flat, options: optionsFor('tauron'), terms, timeline, index: prices.values });
-  const squeezed = billPlanYear({ plan: tight, options: optionsFor('tauron'), terms, timeline, index: prices.values });
+  const roomy = planRows(DEFAULT_ANSWERS);
+  const squeezed = planRows(DEFAULT_ANSWERS, { fuseKw: 3.7 });
   const byGroup = (rows) => rows.find((row) => row.option.indexEnergy !== undefined).saving;
   assert.ok(byGroup(squeezed) <= byGroup(roomy) + 1e-9, 'a tighter connection can only cost more');
 });

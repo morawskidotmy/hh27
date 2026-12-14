@@ -431,6 +431,63 @@ export function billFor(kwhPerSlot, timeline, option, terms, settings = {}) {
 }
 
 /**
+ * What one more kilowatt-hour costs in each slot under one tariff, in PLN/MWh.
+ *
+ * The bill is a sum over slots of the kilowatt-hours in the slot times the price
+ * of that slot, so this is the number a plan has to minimise: moving a wash from
+ * one quarter-hour to another changes the bill by the difference of these two
+ * numbers, and by nothing else. It is **not** the exchange price the report
+ * charts, and for a household on a zone tariff the difference is the point — the
+ * exchange may be cheapest at 12:00 while G12w charges that hour at its peak
+ * rate, and G14dynamic charges S3 four times what it charges S2 whatever the
+ * exchange does.
+ *
+ * The sum is the seller's energy price (the zone's price, or the index plus the
+ * seller's markup for a dynamic contract), the operator's variable network
+ * charge of the same zone, the three levies and the excise. Levies and excise are
+ * the same in every slot, so they cannot move a plan; they are here because
+ * without them the number is not what a kilowatt-hour costs. VAT is a single
+ * factor on the whole bill and is left out, as it is everywhere else in the
+ * engine.
+ *
+ * Two charges the bill has are deliberately absent because a plan cannot move
+ * them: the standing and subscription charges are per month, and the capacity
+ * charge is a step function of the year's total kilowatt-hours, which is the same
+ * in both arms of a plan. The dynamic cennik's minimum price is a statement about
+ * a settlement period rather than about a quarter-hour, so it cannot be attributed
+ * to a slot; it does not bind in any month of the bundled year.
+ *
+ * @param {TariffOption} option
+ * @param {TariffTerms} terms
+ * @param {Timeline} timeline
+ * @param {{slots?: number, zones?: string[]|null, index?: number[]|null, compass?: {startUtc: number, values: number[]}|null}} [settings]
+ * @returns {number[]} PLN/MWh per slot
+ */
+export function marginalPricesFor(option, terms, timeline, settings = {}) {
+  const slots = settings.slots ?? timeline.slots;
+  const zones = settings.zones ?? zonesFor(option, timeline, slots, settings.compass ?? null);
+  if (zones.length !== slots) throw new Error(`${option.id}: ${zones.length} zones for ${slots} slots`);
+
+  const indexed = option.indexEnergy;
+  const index = settings.index ?? null;
+  if (indexed !== undefined && index === null) {
+    throw new Error(`${option.id}: the dynamic price needs its index series`);
+  }
+  if (index !== null && index.length !== slots) {
+    throw new Error(`${option.id}: ${index.length} index values for ${slots} slots`);
+  }
+
+  const perKwh = Object.values(terms.leviesPlnPerKwh).reduce((sum, rate) => sum + rate, 0) + terms.excisePlnPerKwh;
+  const prices = new Array(slots);
+  for (let i = 0; i < slots; i++) {
+    const zone = zones[i];
+    const energy = indexed === undefined ? priceOf(option.energyPlnPerKwh, zone, option) : index[i] / 1000 + indexed.markupPlnPerKwh;
+    prices[i] = (energy + priceOf(option.distributionPlnPerKwh, zone, option) + perKwh) * 1000;
+  }
+  return prices;
+}
+
+/**
  * Flatten `tariffs.json` into the options a household could actually be on,
  * with the shared terms alongside. Each seller is paired with the operator it
  * sells on; a household cannot pick its operator, so no cross pairing is made.
