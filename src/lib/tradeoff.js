@@ -172,6 +172,9 @@ export function describeTradeoff(trade, label = slotLabel) {
  * @param {number[]|null} [input.background] kWh per slot the plan cannot move, default the model's
  * @param {number[]|null} [input.surplus] kWh per slot the roof produces beyond the
  *   background's own draw, default the background profile's own
+ * @param {{id: string, cycles: number, kwh: number}[]|null} [input.loads] the
+ *   cycles to place, default `flexibleLoads(answers)`; a metered household's
+ *   counts come from `backgroundYear`
  * @returns {{
  *   carbonPrice: number,
  *   cheapest: import('./plan-year.js').PlanYear,
@@ -191,13 +194,14 @@ export function planYearTradeoff({
   background = null,
   naiveTimes = null,
   surplus = null,
+  loads = null,
 }) {
   const carbonPrice = carbonShadowPrice(1, { prices: prices.values, carbon: carbon.values });
-  const cheapest = planYearFor({ answers, prices, carbon, timeline, fuseKw, objective, background, naiveTimes, surplus, carbonPrice: 0 });
+  const cheapest = planYearFor({ answers, prices, carbon, timeline, fuseKw, objective, background, naiveTimes, surplus, loads, carbonPrice: 0 });
   const cleanest =
     carbonPrice === 0
       ? cheapest
-      : planYearFor({ answers, prices, carbon, timeline, fuseKw, objective, background, naiveTimes, surplus, carbonPrice });
+      : planYearFor({ answers, prices, carbon, timeline, fuseKw, objective, background, naiveTimes, surplus, loads, carbonPrice });
 
   // A cycle counts as moved when it starts in a different slot on its day.
   let cyclesMoved = 0;

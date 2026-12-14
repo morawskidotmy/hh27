@@ -26,7 +26,7 @@ import { tariffName } from '../src/lib/tariff.js';
 import { parseCarbonCsv } from '../src/lib/carbon.js';
 import { parseCompassCsv } from '../src/lib/compass.js';
 import { MeterError, parseMeterCsv } from '../src/lib/meter.js';
-import { afterPlanFor, backgroundYear, describeAfterPlan, planYearForOptions } from '../src/lib/plan-year.js';
+import { afterPlanFor, backgroundYear, describeAfterPlan, flexibleLoads, planYearForOptions } from '../src/lib/plan-year.js';
 import { parsePriceCsv } from '../src/lib/series.js';
 import { describeAnswers, profileYear } from '../src/lib/profile.js';
 import { connectionKw } from '../src/lib/schedule.js';
@@ -82,7 +82,7 @@ const audit = auditFor({ answers, data, priceYear: prices, compass, operatorId: 
 const mine = audit.rows.map((row) => row.option);
 // The background the fuse is checked against: the model's, or the household's
 // own year with the cycles taken out at the hours the meter shows them.
-const { kwhPerSlot: background, surplus, hours } = backgroundYear({
+const { kwhPerSlot: background, surplus, hours, loads } = backgroundYear({
   answers,
   timeline,
   measured: audit.measuredYear === null ? null : audit.measuredYear.kwhPerSlot,
@@ -91,11 +91,11 @@ const { kwhPerSlot: background, surplus, hours } = backgroundYear({
 // offer can do rather than the same plan read against a different bill. The
 // household's usual hours come with the background, so a metered plan is measured
 // against the year the meter measured rather than the model's evening.
-const { rows } = planYearForOptions({ answers, prices, options: mine, terms, timeline, phases, compass, fuseKw, background, naiveTimes: hours, surplus });
+const { rows } = planYearForOptions({ answers, prices, options: mine, terms, timeline, phases, compass, fuseKw, background, naiveTimes: hours, surplus, loads });
 const current = rows.find((row) => row.option.group === audit.currentGroup && row.option.indexEnergy === undefined) ?? rows[0];
 const plan = current.plan;
 const objective = marginalPricesFor(current.option, terms, timeline, { index: prices.values, compass });
-const trade = planYearTradeoff({ answers, prices, carbon, timeline, fuseKw, objective, background, naiveTimes: hours, surplus });
+const trade = planYearTradeoff({ answers, prices, carbon, timeline, fuseKw, objective, background, naiveTimes: hours, surplus, loads });
 const totalCycles = plan.loads.reduce((sum, load) => sum + load.cycles, 0);
 
 console.log(`Plan na rok ${localDateKey(timeline.startUtc).slice(0, 4)}, ceny PSE co kwadrans, ${plan.days} dni.`);
@@ -104,6 +104,15 @@ console.log(
   `Elastyczne: ${plan.loads.map((load) => `${load.cycles} × ${load.id === 'ev' ? 'auto' : load.id === 'washing' ? 'pralka' : 'zmywarka'}`).join(', ')} — ` +
     `${whole(plan.flexibleKwh)} kWh z ${whole(audit.annualKwh)} kWh roku.`,
 );
+if (audit.measuredYear !== null) {
+  // The counts come from the meter, not from the questionnaire's budgets: a
+  // household that washes twice as often moves twice the energy.
+  const answersKwh = Math.round(flexibleLoads(answers).reduce((sum, load) => sum + load.kwh, 0));
+  console.log(
+    `Cykle z licznika: ${whole(plan.flexibleKwh)} kWh` +
+      (Math.abs(answersKwh - Math.round(plan.flexibleKwh)) < 5 ? ', tyle samo co z odpowiedzi.' : `, a z odpowiedzi byłoby ${whole(answersKwh)} kWh.`),
+  );
+}
 console.log(
   `Przyłącze ${kw(plan.fuseKw)} kW ` +
     (fuseKw === null ? `(z odpowiedzi: ${answers.car !== 'none' ? 'auto wymaga 11 kW' : answers.building === 'house' ? 'dom, 3×16 A' : 'mieszkanie, 1×25 A'})` : '(z --fuse)') +
