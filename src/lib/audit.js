@@ -444,6 +444,42 @@ export function fairnessFor({
 }
 
 /**
+ * One line of the fairness panel: the tariff, how many of the panel households
+ * would pay less or more on it, and — only when somebody would pay more — the
+ * household that pays the most and how much.
+ *
+ * The panel used to print every hurt household it knew of, up to three names
+ * with their answers, which on a phone was a paragraph per tariff. The count
+ * carries the breadth and the dearest case carries the size, which is the pair a
+ * reader decides on; the other households are still in the data for whoever
+ * wants them.
+ *
+ * @param {FairnessRow} row
+ * @param {{panelSize: number, current: boolean}} context
+ * @returns {{name: string, count: string, hurt: string|null}}
+ */
+export function fairnessCopy(row, { panelSize, current }) {
+  const count = current
+    ? 'Twoja taryfa'
+    : row.worse > 0
+      ? `${row.worse} z ${panelSize} płaci więcej`
+      : `${row.better} z ${panelSize} płaci mniej${row.same > 0 ? `, ${row.same} bez zmian` : ''}`;
+
+  // One hurt household is the whole answer, so the line is just that
+  // household. When several are hurt the count has said how many, and the line
+  // names the dearest of them — the one a reader would ask about.
+  const [dearest] = row.hurts;
+  const hurt =
+    dearest === undefined
+      ? null
+      : row.hurts.length === 1
+        ? `${dearest.name} +${money(dearest.extra)}`
+        : `Więcej płaci: ${dearest.name} +${money(dearest.extra)}`;
+
+  return { name: tariffName(row.option), count, hurt };
+}
+
+/**
  * The order the panel lists tariffs in: the regulated groups as the report ranks
  * them, then the dynamic contract, which is a different kind of offer and reads
  * last.

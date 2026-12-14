@@ -1,4 +1,4 @@
-import { CURRENT_GROUPS, auditFor, fairnessFor } from './lib/audit.js';
+import { CURRENT_GROUPS, auditFor, fairnessCopy, fairnessFor } from './lib/audit.js';
 import { calendarFor } from './lib/calendar.js';
 import { parseCarbonCsv } from './lib/carbon.js';
 import { COMPASS_CLASSES, classCounts, parseCompassCsv } from './lib/compass.js';
@@ -718,34 +718,22 @@ function refreshFairness() {
 function renderFairness() {
   const fairness = state.fairness;
   el('fairness-intro').textContent =
-    `Panel ${fairness.panelSize} typowych gospodarstw, każde przy niezmienionym zużyciu. ` +
-    'Taryfa, która komuś podnosi rachunek, jest tu pokazana razem z tą osobą.';
+    `${fairness.panelSize} typowych gospodarstw, przy niezmienionym zużyciu. ` +
+    'Kto zapłaci więcej niż dziś, jest nazwany.';
 
+  // One line per tariff: the name, how many of the panel it serves, and the
+  // dearest household it hurts. The panel used to be six boxes of prose, about
+  // 500 px on a phone, for five facts a reader compares down a column.
   el('fairness-rows').innerHTML = fairness.rows
     .map((row) => {
       const current = row.option.group === state.currentGroup;
-      const head = current
-        ? 'Twoja taryfa, punkt odniesienia'
-        : row.worse === 0
-          ? `${row.better} z ${fairness.panelSize} płaci mniej, nikomu nie podnosi rachunku`
-          : row.better === 0
-            ? `${row.worse} z ${fairness.panelSize} płaci więcej`
-            : `${row.better} z ${fairness.panelSize} płaci mniej`;
+      const copy = fairnessCopy(row, { panelSize: fairness.panelSize, current });
 
-      // A long list of households is a paragraph nobody reads; the three
-      // dearest carry the point, and the count says the rest.
-      const shown = row.hurts.slice(0, 3);
-      const rest = row.hurts.length - shown.length;
-      const hurts = shown.length
-        ? `<p class="fairness-hurt">Więcej płaci: ${shown
-            .map((hurt) => `${hurt.name} (+${money(hurt.extra)})`)
-            .join(', ')}${rest > 0 ? ` i ${rest} ${rest === 1 ? 'inne gospodarstwo' : 'innych gospodarstw'}` : ''}.</p>`
-        : '';
-
-      return `<div class="fairness-row${current ? ' is-current' : ''}">
-        <div class="fairness-head"><strong>${tariffName(row.option)}</strong><span>${head}</span></div>
-        ${hurts}
-      </div>`;
+      return `<li class="fairness-row${current ? ' is-current' : ''}">
+        <span class="fairness-name">${copy.name}</span>
+        <span class="fairness-count">${copy.count}</span>
+        ${copy.hurt === null ? '' : `<span class="fairness-hurt">${copy.hurt}</span>`}
+      </li>`;
     })
     .join('');
 }

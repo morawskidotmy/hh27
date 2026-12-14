@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-import { FAIRNESS_PANEL, auditFor, fairnessFor } from '../src/lib/audit.js';
+import { FAIRNESS_PANEL, auditFor, fairnessCopy, fairnessFor } from '../src/lib/audit.js';
 import { tariffName } from '../src/lib/tariff.js';
 import { parseCarbonCsv } from '../src/lib/carbon.js';
+import { parseCompassCsv } from '../src/lib/compass.js';
 import { DEFAULT_ANSWERS, profileFor, profileYear } from '../src/lib/profile.js';
 import { billFor, resolveTariffs, zonesFor } from '../src/lib/tariff.js';
+import { parsePriceCsv } from '../src/lib/series.js';
 
 /**
  * The audit is the report screen's arithmetic, and the numbers it prints end up
@@ -164,6 +166,44 @@ test('a tariff that hurts somebody names them, and the count is real', () => {
   const onG12 = billFor(year, YEAR, byId('tauron-g12'), terms).gross;
   const onG11 = billFor(year, YEAR, byId('tauron-g11'), terms).gross;
   assert.ok(Math.abs(onG12 - onG11 - g12.hurts[0].extra) < 1e-6);
+});
+
+test('the fairness panel prints one line per tariff: the count, then who pays more', async () => {
+  const priceYear = parsePriceCsv(await readFile(new URL('../src/data/prices-2025.csv', import.meta.url), 'utf8'));
+  const compass = parseCompassCsv(await readFile(new URL('../src/data/compass-2025.csv', import.meta.url), 'utf8'));
+  const fairness = fairnessFor({ data, priceYear, compass });
+  const copy = fairness.rows.map((row) =>
+    fairnessCopy(row, { panelSize: fairness.panelSize, current: row.option.group === 'G11' }),
+  );
+
+  // Five rows a reader compares down a column: the tariff, the count, and the
+  // one household that loses most — named bare when it is the only one, labelled
+  // when the count has said there are several.
+  assert.deepEqual(copy, [
+    { name: 'G11', count: 'Twoja taryfa', hurt: null },
+    { name: 'G12', count: '1 z 8 płaci więcej', hurt: '5 osób, mieszkanie, gotowanie gazowe +15,40\u00a0zł' },
+    { name: 'G12w', count: '8 z 8 płaci mniej', hurt: null },
+    {
+      name: 'Ceny Dynamiczne · sieć G11',
+      count: '8 z 8 płaci więcej',
+      hurt: 'Więcej płaci: 4 osoby, dom, grzejniki elektryczne +1\u00a0685,61\u00a0zł',
+    },
+    {
+      name: 'Ceny Dynamiczne · sieć G14dynamic',
+      count: '1 z 8 płaci więcej',
+      hurt: '5 osób, dom, pompa ciepła, PV 6 kWp +152,23\u00a0zł',
+    },
+  ]);
+});
+
+test('a row where a household pays exactly the same says so, because the count must add up', () => {
+  const copy = fairnessCopy(
+    { option: byId('tauron-g12w'), better: 7, worse: 0, same: 1, hurts: [] },
+    { panelSize: 8, current: false },
+  );
+
+  assert.equal(copy.count, '7 z 8 płaci mniej, 1 bez zmian');
+  assert.equal(copy.hurt, null);
 });
 
 test('the fairness view is deterministic and does not depend on the household', () => {

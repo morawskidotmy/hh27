@@ -973,35 +973,42 @@ table.tariffs tr.row-current {
 }
 
 .fairness-row {
-  margin-top: 10px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: rgba(11, 16, 32, 0.45);
-  border: 1px solid rgba(36, 48, 82, 0.6);
-}
-
-.fairness-row.is-current {
-  border-color: rgba(52, 211, 153, 0.35);
-}
-
-.fairness-head {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  justify-content: space-between;
   align-items: baseline;
+  gap: 2px 10px;
+  padding: 7px 0;
+  border-top: 1px solid rgba(36, 48, 82, 0.45);
 }
 
-.fairness-head strong {
-  font-size: 0.95rem;
+.fairness-rows {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
 }
 
-.fairness-head span {
+.fairness-rows > .fairness-row:first-child {
+  border-top: 0;
+}
+
+.fairness-name {
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.fairness-row.is-current .fairness-name {
+  color: var(--green);
+}
+
+.fairness-count {
   font-size: 0.82rem;
   color: var(--muted);
+  text-align: right;
 }
 
 .fairness-hurt {
-  margin: 6px 0 0;
+  flex: 0 0 100%;
   font-size: 0.82rem;
   color: #fca5a5;
 }
