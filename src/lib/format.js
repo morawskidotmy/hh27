@@ -31,3 +31,16 @@ export function zlPerMwh(value) {
 export function num(value) {
   return new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 2, useGrouping: 'always' }).format(value);
 }
+
+/**
+ * A mass of CO2eq with the precision its size deserves: a day's plan emits a few
+ * kilograms, a year's a few hundred, so the same formatter would print either
+ * "1,48 kg" or "204 kg" with the wrong number of digits.
+ *
+ * @param {number} kg
+ * @returns {string}
+ */
+export function carbon(kg) {
+  const digits = kg >= 100 ? 0 : kg >= 10 ? 1 : 2;
+  return `${new Intl.NumberFormat('pl-PL', { maximumFractionDigits: digits, useGrouping: 'always' }).format(kg)} kg`;
+}

@@ -134,6 +134,7 @@ export function loadWindow(appliance, slotMinutes = SLOT_MINUTES) {
  * @property {number} kwh
  * @property {number} peakKw
  * @property {number} cost        PLN, energy only
+ * @property {number|null} carbonKg  kg CO2eq the cycle emits, null without a carbon series
  */
 
 /**
@@ -142,6 +143,16 @@ export function loadWindow(appliance, slotMinutes = SLOT_MINUTES) {
  * `baseline[i]` is the household's power in slot *i* that the plan cannot move —
  * everything except these loads. It counts against the fuse and not against the
  * bill, because it is the same in every plan.
+ *
+ * **Two objectives.** By default the search minimises the bill. Give it a
+ * `carbon` series (g CO2eq/kWh per slot) and a `carbonPrice` (zł per kg) and it
+ * minimises the bill *plus* what the slot's grams are worth at that shadow
+ * price — the objective is `prices[i] + carbonPrice × carbon[i]`, and because the
+ * price is PLN/MWh and the intensity g/kWh, that sum needs no conversion. The
+ * search stays exact for the blended objective, and the money and the kilograms
+ * of the answer are still reported separately, so a slider can move the plan
+ * without either number losing its meaning. `docs/DECISIONS.md` has the units
+ * and why the slider is a shadow price rather than a weighted score.
  *
  * Returns `feasible: false` and no placements when no combination fits, which is
  * a fact about the household's connection that the caller must show rather than
@@ -153,19 +164,42 @@ export function loadWindow(appliance, slotMinutes = SLOT_MINUTES) {
  * @param {number} [input.fuseKw]          shared capacity, default unlimited
  * @param {number[]|null} [input.baseline] kW per slot that cannot move
  * @param {number} [input.slotMinutes]
- * @returns {{placements: Placement[], cost: number, kwh: number, peakKw: number, feasible: boolean}}
+ * @param {number[]|null} [input.carbon]   g CO2eq/kWh per slot, the second axis
+ * @param {number} [input.carbonPrice]     zł per kg CO2eq, the shadow price
+ * @returns {{placements: Placement[], cost: number, kwh: number, peakKw: number, carbonKg: number|null, feasible: boolean}}
  */
-export function schedule({ prices, loads, fuseKw = Infinity, baseline = null, slotMinutes = SLOT_MINUTES }) {
+export function schedule({
+  prices,
+  loads,
+  fuseKw = Infinity,
+  baseline = null,
+  slotMinutes = SLOT_MINUTES,
+  carbon = null,
+  carbonPrice = 0,
+}) {
   const n = prices.length;
   if (baseline !== null && baseline.length !== n) {
     throw new Error(`${baseline.length} baseline values for ${n} slots`);
   }
-  if (loads.length === 0) return { placements: [], cost: 0, kwh: 0, peakKw: peakOf(baseline), feasible: true };
+  if (carbon !== null && carbon.length !== n) {
+    throw new Error(`${carbon.length} carbon values for ${n} slots`);
+  }
+  if (carbon === null && carbonPrice !== 0) {
+    throw new Error('a carbon price needs the carbon series it prices');
+  }
+
+  // What the search minimises, in PLN/MWh. Equal to `prices` when there is only
+  // one objective, so the single-objective path allocates nothing.
+  const objective = carbon === null || carbonPrice === 0 ? prices : prices.map((price, i) => price + carbonPrice * carbon[i]);
+
+  if (loads.length === 0) {
+    return { placements: [], cost: 0, kwh: 0, peakKw: peakOf(baseline), carbonKg: carbon === null ? null : 0, feasible: true };
+  }
 
   const usage = new Float64Array(n);
   if (baseline !== null) for (let i = 0; i < n; i++) usage[i] = baseline[i];
 
-  const candidates = loads.map((load) => candidatesFor(load, prices, slotMinutes));
+  const candidates = loads.map((load) => candidatesFor(load, prices, objective, carbon, slotMinutes));
 
   // Fewest feasible starts first: the most constrained load prunes the most.
   const order = loads.map((_, index) => index).sort((a, b) => candidates[a].length - candidates[b].length);
@@ -173,22 +207,33 @@ export function schedule({ prices, loads, fuseKw = Infinity, baseline = null, sl
   // The sum of each remaining load's own cheapest start is a lower bound on
   // what is left to pay, so a branch that already costs more is abandoned.
   const bound = new Float64Array(order.length + 1);
-  for (let k = order.length - 1; k >= 0; k--) bound[k] = bound[k + 1] + candidates[order[k]][0].cost;
+  for (let k = order.length - 1; k >= 0; k--) bound[k] = bound[k + 1] + candidates[order[k]][0].score;
 
-  /** @type {({start: number, cost: number}|undefined)[]} */
+  /** @type {({start: number, cost: number, score: number, carbonKg: number|null}|undefined)[]} */
   const chosen = new Array(loads.length);
-  /** @type {({start: number, cost: number}|undefined)[] | null} */
+  /** @type {({start: number, cost: number, score: number, carbonKg: number|null}|undefined)[] | null} */
   let bestPick = null;
   let best = Infinity;
+  let bestCarbon = Infinity;
 
   /**
+   * Depth-first over each load's feasible starts. A complete assignment is kept
+   * when its objective is lower than the best so far, or equal with fewer grams:
+   * a plan that costs the same at the shadow price may as well be the cleaner
+   * one, and the tie-break is what makes the plan move monotonically as the
+   * slider does.
+   *
    * @param {number} k
-   * @param {number} cost
+   * @param {number} score
+   * @param {number} grams
    */
-  const search = (k, cost) => {
+  const search = (k, score, grams) => {
     if (k === order.length) {
-      best = cost;
-      bestPick = chosen.slice();
+      if (score < best || (score === best && grams < bestCarbon)) {
+        best = score;
+        bestCarbon = grams;
+        bestPick = chosen.slice();
+      }
       return;
     }
 
@@ -198,24 +243,26 @@ export function schedule({ prices, loads, fuseKw = Infinity, baseline = null, sl
     const slack = bound[k + 1];
 
     for (const candidate of list) {
-      if (cost + candidate.cost + slack >= best) break;
+      if (score + candidate.score + slack > best) break;
       if (!fits(usage, load.shape, candidate.start, fuseKw)) continue;
 
       add(usage, load.shape, candidate.start, 1);
       const previous = chosen[index];
       chosen[index] = candidate;
-      search(k + 1, cost + candidate.cost);
+      search(k + 1, score + candidate.score, grams + (candidate.carbonKg ?? 0));
       chosen[index] = previous;
       add(usage, load.shape, candidate.start, -1);
     }
   };
 
-  search(0, 0);
+  search(0, 0, 0);
 
-  if (bestPick === null) return { placements: [], cost: Infinity, kwh: 0, peakKw: peakOf(baseline), feasible: false };
+  if (bestPick === null) {
+    return { placements: [], cost: Infinity, kwh: 0, peakKw: peakOf(baseline), carbonKg: carbon === null ? null : Infinity, feasible: false };
+  }
 
   const placements = loads.map((load, index) => {
-    const candidate = /** @type {{start: number, cost: number}} */ (bestPick[index]);
+    const candidate = /** @type {{start: number, cost: number, score: number, carbonKg: number|null}} */ (bestPick[index]);
     let kwh = 0;
     let peakKw = 0;
     for (const power of load.shape) {
@@ -230,6 +277,7 @@ export function schedule({ prices, loads, fuseKw = Infinity, baseline = null, sl
       kwh,
       peakKw,
       cost: candidate.cost,
+      carbonKg: candidate.carbonKg,
     };
   });
 
@@ -240,39 +288,56 @@ export function schedule({ prices, loads, fuseKw = Infinity, baseline = null, sl
 
   return {
     placements,
-    cost: best,
+    // The money, not the objective: with a carbon price in play the search
+    // minimised a blend, and the household still pays złoty.
+    cost: placements.reduce((sum, placement) => sum + placement.cost, 0),
     kwh: placements.reduce((sum, placement) => sum + placement.kwh, 0),
     peakKw: peakOf(usageAfter),
+    carbonKg: carbon === null ? null : placements.reduce((sum, placement) => sum + (placement.carbonKg ?? 0), 0),
     feasible: true,
   };
 }
 
 /**
- * Every start a load could take, with what it would cost there, cheapest first.
+ * Every start a load could take, with what it would cost there and what it would
+ * score on the objective, cheapest first.
+ *
+ * The two numbers differ only when a carbon price is in play: `cost` is the
+ * money the household pays and `score` is the objective the search minimises.
  *
  * @param {Load} load
  * @param {number[]} prices
+ * @param {number[]} objective
+ * @param {number[]|null} carbon
  * @param {number} slotMinutes
- * @returns {{start: number, cost: number}[]}
+ * @returns {{start: number, cost: number, score: number, carbonKg: number|null}[]}
  */
-function candidatesFor(load, prices, slotMinutes) {
+function candidatesFor(load, prices, objective, carbon, slotMinutes) {
   const n = prices.length;
   const slots = load.shape.length;
   const cyclic = load.cyclic === true;
   const span = cyclic ? (load.last - load.first + n) % n : load.last - load.first;
   if (span < slots) throw new Error(`${load.id}: a ${slots}-slot cycle does not fit its window`);
 
+  const priced = objective !== prices;
   const list = [];
   for (let offset = 0; offset + slots <= span; offset++) {
     const start = cyclic ? (load.first + offset) % n : load.first + offset;
     let cost = 0;
+    let score = 0;
+    let grams = 0;
     for (let j = 0; j < slots; j++) {
-      cost += load.shape[j] * SLOT_HOURS * (prices[(start + j) % n] / 1000);
+      const index = (start + j) % n;
+      const energy = load.shape[j] * SLOT_HOURS;
+      cost += energy * (prices[index] / 1000);
+      score += energy * (objective[index] / 1000);
+      if (carbon !== null) grams += energy * carbon[index];
     }
-    list.push({ start, cost });
+    list.push({ start, cost, score, carbonKg: carbon === null ? null : grams / 1000 });
   }
 
-  list.sort((a, b) => a.cost - b.cost || a.start - b.start);
+  if (priced) list.sort((a, b) => a.score - b.score || a.start - b.start);
+  else list.sort((a, b) => a.cost - b.cost || a.start - b.start);
   return list;
 }
 
@@ -342,8 +407,8 @@ export function loadsFor(appliances, slotMinutes = SLOT_MINUTES) {
  *
  * @param {number[]} prices
  * @param {Appliance[]} [appliances]
- * @param {{fuseKw?: number, baseline?: number[]|null, slotMinutes?: number}} [options]
- * @returns {{placements: Placement[], cost: number, kwh: number, peakKw: number, feasible: boolean}}
+ * @param {{fuseKw?: number, baseline?: number[]|null, slotMinutes?: number, carbon?: number[]|null, carbonPrice?: number}} [options]
+ * @returns {{placements: Placement[], cost: number, kwh: number, peakKw: number, carbonKg: number|null, feasible: boolean}}
  */
 export function planDay(prices, appliances = APPLIANCES, options = {}) {
   return schedule({
@@ -352,6 +417,8 @@ export function planDay(prices, appliances = APPLIANCES, options = {}) {
     fuseKw: options.fuseKw ?? Infinity,
     baseline: options.baseline ?? null,
     slotMinutes: options.slotMinutes ?? SLOT_MINUTES,
+    carbon: options.carbon ?? null,
+    carbonPrice: options.carbonPrice ?? 0,
   });
 }
 
@@ -364,13 +431,15 @@ export function planDay(prices, appliances = APPLIANCES, options = {}) {
  * @param {number[]} prices
  * @param {Record<string, string>} times appliance id -> "HH:MM"
  * @param {Appliance[]} [appliances]
- * @param {{baseline?: number[]|null, slotMinutes?: number}} [options]
- * @returns {{placements: Placement[], cost: number, kwh: number, peakKw: number, feasible: boolean}}
+ * @param {{baseline?: number[]|null, slotMinutes?: number, carbon?: number[]|null}} [options]
+ * @returns {{placements: Placement[], cost: number, kwh: number, peakKw: number, carbonKg: number|null, feasible: boolean}}
  */
 export function planFixed(prices, times, appliances = APPLIANCES, options = {}) {
   const slotMinutes = options.slotMinutes ?? SLOT_MINUTES;
   const baseline = options.baseline ?? null;
+  const carbon = options.carbon ?? null;
   const n = prices.length;
+  if (carbon !== null && carbon.length !== n) throw new Error(`${carbon.length} carbon values for ${n} slots`);
   const usage = new Float64Array(n);
   if (baseline !== null) for (let i = 0; i < n; i++) usage[i] = baseline[i];
 
@@ -380,14 +449,25 @@ export function planFixed(prices, times, appliances = APPLIANCES, options = {}) 
     let cost = 0;
     let kwh = 0;
     let peakKw = 0;
+    let grams = 0;
     for (let j = 0; j < shape.length; j++) {
       const index = (startSlot + j) % n;
       cost += shape[j] * SLOT_HOURS * (prices[index] / 1000);
       kwh += shape[j] * SLOT_HOURS;
       if (shape[j] > peakKw) peakKw = shape[j];
+      if (carbon !== null) grams += shape[j] * SLOT_HOURS * carbon[index];
       usage[index] += shape[j];
     }
-    return { id: appliance.id, name: appliance.name, startSlot, slots: shape.length, kwh, peakKw, cost };
+    return {
+      id: appliance.id,
+      name: appliance.name,
+      startSlot,
+      slots: shape.length,
+      kwh,
+      peakKw,
+      cost,
+      carbonKg: carbon === null ? null : grams / 1000,
+    };
   });
 
   return {
@@ -395,6 +475,7 @@ export function planFixed(prices, times, appliances = APPLIANCES, options = {}) 
     cost: placements.reduce((sum, placement) => sum + placement.cost, 0),
     kwh: placements.reduce((sum, placement) => sum + placement.kwh, 0),
     peakKw: peakOf(usage),
+    carbonKg: carbon === null ? null : placements.reduce((sum, placement) => sum + (placement.carbonKg ?? 0), 0),
     feasible: true,
   };
 }

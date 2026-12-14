@@ -74,10 +74,12 @@ export function flexibleLoads(answers) {
  * @typedef {object} YearArm
  * @property {number[]} kwhPerSlot      energy the flexible loads put in each slot
  * @property {number} kwh               the year's flexible energy
+ * @property {number} cost              PLN of that energy at the exchange price, no network or tax
+ * @property {number|null} carbonKg     kg CO2eq the year's cycles emit, null without a carbon series
  * @property {number} peakKw            the highest the connection reaches
  * @property {number} capacityViolations slots above the fuse
  * @property {number} deadlineViolations cycles that overrun their window
- * @property {{id: string, day: number, startSlot: number, slots: number, cost: number}[]} placements
+ * @property {{id: string, day: number, startSlot: number, slots: number, cost: number, carbonKg: number|null}[]} placements
  */
 
 /**
@@ -101,15 +103,18 @@ export function flexibleLoads(answers) {
  * @param {{startUtc: number, stepMinutes: number, slots?: number}} input.timeline
  * @param {number} [input.fuseKw]           default: the connection the answers imply
  * @param {Record<string, string>} [input.naiveTimes]
+ * @param {{startUtc: number, values: number[]}|null} [input.carbon] the carbon year, for the second axis
+ * @param {number} [input.carbonPrice]      zł per kg CO2eq the plan is willing to pay
  * @returns {PlanYear}
  */
-export function planYearFor({ answers: input, prices, timeline, fuseKw = null, naiveTimes = NAIVE_TIMES }) {
+export function planYearFor({ answers: input, prices, timeline, fuseKw = null, naiveTimes = NAIVE_TIMES, carbon = null, carbonPrice = 0 }) {
   const answers = normalizeAnswers(input);
   // The house without its flexible loads: what the plan cannot move.
   const profile = profileFor({ ...answers, appliances: [], car: 'none' }, timeline);
   const slots = prices.values.length;
   if (timeline.startUtc !== prices.startUtc) throw new Error('the price year does not start on the profile timeline');
   if (profile.kwhPerSlot.length !== slots) throw new Error(`${profile.kwhPerSlot.length} profile slots for ${slots} prices`);
+  if (carbon !== null && carbon.values.length !== slots) throw new Error(`${carbon.values.length} carbon slots for ${slots} prices`);
 
   const calendar = calendarFor(timeline, slots);
   const fuse = fuseKw ?? connectionKw(answers);
@@ -163,13 +168,24 @@ export function planYearFor({ answers: input, prices, timeline, fuseKw = null, n
     // Naive: the times the household uses. They may overrun the fuse; that is
     // the status quo, and the reason the plan exists.
     for (const item of today) {
+      let grams = 0;
       for (let j = 0; j < item.shape.length; j++) {
         const index = item.naiveStart + j;
         if (index >= slots) break;
         naive.kwhPerSlot[index] += item.shape[j] * SLOT_HOURS;
         naiveUsage[index] += item.shape[j];
+        if (carbon !== null) grams += item.shape[j] * SLOT_HOURS * carbon.values[index];
       }
-      naive.placements.push({ id: item.id, day: d, startSlot: item.naiveStart, slots: item.shape.length, cost: 0, first: item.first, last: item.last });
+      naive.placements.push({
+        id: item.id,
+        day: d,
+        startSlot: item.naiveStart,
+        slots: item.shape.length,
+        cost: 0,
+        carbonKg: carbon === null ? null : grams / 1000,
+        first: item.first,
+        last: item.last,
+      });
     }
 
     // Planned: the cheapest placement of the day's whole set, under the window
@@ -185,6 +201,8 @@ export function planYearFor({ answers: input, prices, timeline, fuseKw = null, n
       loads: today.map((item) => ({ ...item, first: item.first - sliceStart, last: item.last - sliceStart })),
       fuseKw: fuse,
       baseline: plannedUsage.slice(sliceStart, sliceEnd),
+      carbon: carbon === null ? null : carbon.values.slice(sliceStart, sliceEnd),
+      carbonPrice,
     });
     if (!result.feasible) {
       infeasibleDays++;
@@ -205,6 +223,7 @@ export function planYearFor({ answers: input, prices, timeline, fuseKw = null, n
         startSlot: absolute,
         slots: placement.slots,
         cost: placement.cost,
+        carbonKg: placement.carbonKg,
         first: item.first,
         last: item.last,
       });
@@ -213,7 +232,11 @@ export function planYearFor({ answers: input, prices, timeline, fuseKw = null, n
 
   const summarise = (arm, usage) => {
     let kwh = 0;
-    for (const value of arm.kwhPerSlot) kwh += value;
+    let cost = 0;
+    for (let i = 0; i < arm.kwhPerSlot.length; i++) {
+      kwh += arm.kwhPerSlot[i];
+      cost += arm.kwhPerSlot[i] * (prices.values[i] / 1000);
+    }
     let capacityViolations = 0;
     let peakKw = 0;
     for (const value of usage) {
@@ -223,7 +246,8 @@ export function planYearFor({ answers: input, prices, timeline, fuseKw = null, n
     const deadlineViolations = arm.placements.filter(
       (placement) => placement.startSlot < placement.first || placement.startSlot + placement.slots > placement.last,
     ).length;
-    return { kwhPerSlot: arm.kwhPerSlot, kwh, peakKw, capacityViolations, deadlineViolations, placements: arm.placements };
+    const carbonKg = carbon === null ? null : arm.placements.reduce((sum, placement) => sum + (placement.carbonKg ?? 0), 0);
+    return { kwhPerSlot: arm.kwhPerSlot, kwh, cost, carbonKg, peakKw, capacityViolations, deadlineViolations, placements: arm.placements };
   };
 
   return {
