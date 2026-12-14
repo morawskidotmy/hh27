@@ -31,6 +31,14 @@
 import { calendarFor } from './calendar.js';
 import { localDateKey, utcFromLocal } from './warsaw.js';
 
+/**
+ * The years `profileFor` has built, keyed by the answers and the timeline: the
+ * page asks for the same household several times in a row.
+ *
+ * @type {Map<string, ReturnType<typeof profileFor>>}
+ */
+const profiles = new Map();
+
 /** Minutes covered by one slot of the bundled timeline. */
 export const STEP_MINUTES = 15;
 
@@ -475,6 +483,34 @@ export function profileFor(input, timeline = profileYear()) {
   if (!Number.isInteger(stepMinutes) || stepMinutes <= 0 || 60 % stepMinutes !== 0) {
     throw new Error('timeline.stepMinutes must divide an hour');
   }
+
+  // A year costs about eighteen milliseconds and the page asks for the same
+  // household several times in a row — the audit, the plan's background, the
+  // forecast — so the answer is kept, keyed by the answers and the timeline. The
+  // arrays are shared and must be read, not written; nothing in the product
+  // writes into a profile, and `measuredProfile` returns a new object.
+  const key = `${answers.people}|${answers.building}|${answers.heating}|${answers.hotWater}|${answers.cooking}|${[
+    ...answers.appliances,
+  ]
+    .sort()
+    .join(',')}|${answers.car}|${answers.pvKwp}|${startUtc}|${stepMinutes}|${slots}`;
+  const cached = profiles.get(key);
+  if (cached !== undefined) return cached;
+  const profile = buildProfile(answers, timeline);
+  if (profiles.size >= 6) profiles.delete(profiles.keys().next().value);
+  profiles.set(key, profile);
+  return profile;
+}
+
+/**
+ * The year itself, without the cache in front of it.
+ *
+ * @param {Answers} answers
+ * @param {{startUtc: number, stepMinutes: number, slots: number}} timeline
+ * @returns {ReturnType<typeof profileFor>}
+ */
+function buildProfile(answers, timeline) {
+  const { startUtc, stepMinutes, slots } = timeline;
 
   const calendar = calendarFor(timeline, slots);
   const budget = budgets(answers);
