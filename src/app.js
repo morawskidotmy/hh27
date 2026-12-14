@@ -1,10 +1,12 @@
 import { CURRENT_GROUPS, auditFor, fairnessFor, tariffName } from './lib/audit.js';
 import { parseCarbonCsv } from './lib/carbon.js';
 import { kwh, money, num, zlPerMwh } from './lib/format.js';
+import { billPlanYear, planYearFor } from './lib/plan-year.js';
 import { DEFAULT_ANSWERS, QUESTIONS, profileYear } from './lib/profile.js';
 import { priceStats, slotLabel } from './lib/prices.js';
-import { APPLIANCES, planDay, planFixed } from './lib/schedule.js';
+import { APPLIANCES, NAIVE_TIMES, connectionKw, planDay, planFixed } from './lib/schedule.js';
 import { parsePriceCsv } from './lib/series.js';
+import { resolveTariffs } from './lib/tariff.js';
 import { localDateKey } from './lib/warsaw.js';
 
 /**
@@ -14,12 +16,10 @@ import { localDateKey } from './lib/warsaw.js';
  * Two costs shape this file. The profile is 35 040 quarter-hours and the audit
  * prices it under three tariffs, so everything runs on the cached calendar in
  * `src/lib/calendar.js` and takes about 150 ms. The fairness panel prices eight
- * more households, which is another third of a second, so it is computed after
- * the report has painted and cached per operator.
+ * more households, which is another third of a second, and the year plan walks
+ * 365 days, so both are computed after the report has painted and cached per
+ * operator.
  */
-
-/** Evening times a household without a plan tends to use. */
-const NAIVE_TIMES = { washing: '19:00', dishwasher: '20:00', ev: '18:00' };
 
 const NAIVE_COLOR = '#f87171';
 
@@ -30,6 +30,7 @@ const applianceColor = (id) => APPLIANCE_COLORS[id] ?? '#34d399';
 
 const state = {
   data: null,
+  terms: null,
   carbon: null,
   priceYear: null,
   timeline: profileYear(),
@@ -40,6 +41,8 @@ const state = {
   audit: null,
   fairness: null,
   fairnessKey: null,
+  planYear: null,
+  planYearKey: null,
   day: null,
   prices: [],
   stats: null,
@@ -47,6 +50,7 @@ const state = {
 };
 
 let fairnessTimer = null;
+let planYearTimer = null;
 
 const el = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
@@ -59,6 +63,7 @@ async function boot() {
   ]);
 
   state.data = tariffs;
+  state.terms = resolveTariffs(tariffs).terms;
   state.carbon = parseCarbonCsv(carbonText);
   state.priceYear = parsePriceCsv(pricesText);
   state.day = day;
@@ -198,6 +203,8 @@ function update() {
   renderReport(audit);
   el('report-card').setAttribute('aria-busy', 'false');
   refreshFairness();
+  refreshPlanYear();
+  renderPlan();
 }
 
 function renderReport(audit) {
@@ -434,7 +441,7 @@ function renderAppliancePicker() {
       <label class="chip">
         <input type="checkbox" value="${a.id}" ${state.selected.has(a.id) ? 'checked' : ''} />
         <span>${a.name}</span>
-        <em>${num(a.powerKw)} kW · ${num(a.hours)} h</em>
+        <em>${num(a.kwh)} kWh · ${num(a.minutes / 60)} h</em>
       </label>`,
   ).join('');
 
@@ -451,31 +458,75 @@ function activeAppliances() {
   return APPLIANCES.filter((a) => state.selected.has(a.id));
 }
 
+/**
+ * The household's draw in each quarter-hour of a day that the plan cannot move,
+ * in kW: the average profile of the year with the flexible loads scaled out.
+ *
+ * The audit's `byHour` is the year's energy in that hour of the day, so dividing
+ * by 365 gives a day's energy in that hour, which is its average power. The
+ * flexible share is subtracted proportionally rather than hour by hour: this is
+ * the background the fuse is checked against on a demo day, not a second model
+ * of the house, and the interface says so.
+ *
+ * @param {ReturnType<typeof auditFor>['profile']} profile
+ * @returns {number[]}
+ */
+function baselineForDay(profile) {
+  const flexible = profile.byComponent.appliances + profile.byComponent.car;
+  const share = profile.annualKwh > 0 ? Math.max(0, 1 - flexible / profile.annualKwh) : 1;
+  return Array.from({ length: 96 }, (_, slot) => (profile.byHour[Math.floor(slot / 4)] / 365) * share);
+}
+
 function renderPlan() {
   const appliances = activeAppliances();
   const prices = state.prices;
+  const audit = state.audit;
+  if (audit === null) return;
 
-  const naive = planFixed(prices, NAIVE_TIMES, appliances);
-  const planned = planDay(prices, appliances);
-  const saving = naive.cost - planned.cost;
+  const fuseKw = connectionKw(audit.answers);
+  const baseline = baselineForDay(audit.profile);
+  const naive = planFixed(prices, NAIVE_TIMES, appliances, { baseline });
+  const planned = planDay(prices, appliances, { fuseKw, baseline });
   state.lastNaive = naive;
   state.lastPlanned = planned;
 
   renderChart(naive, planned, appliances);
+
+  const why = audit.answers.car !== 'none' ? 'auto elektryczne wymaga 11 kW' : audit.answers.building === 'house' ? 'dom, 3×16 A' : 'mieszkanie, 1×25 A';
+  el('fuse').textContent = `Przyłącze ${num(fuseKw)} kW (${why}). Tło domu w tej dobie: do ${num(Math.max(...baseline))} kW, średnia roku bez elastycznych obciążeń.`;
+
+  el('empty').hidden = appliances.length > 0;
+  el('plan-card').hidden = appliances.length === 0 || !planned.feasible;
+
+  if (!planned.feasible) {
+    el('plan-error').hidden = false;
+    const heaviest = appliances.reduce((a, b) => (a.peakKw >= b.peakKw ? a : b));
+    const fix =
+      audit.answers.car === 'none'
+        ? 'To gospodarstwo nie ma auta w pytaniach, więc jego przyłącze to 5,75 kW; po zaznaczeniu auta rośnie do 11 kW.'
+        : 'Zmniejsz wybór urządzeń.';
+    el('plan-error').textContent = `Tego zestawu nie da się zmieścić pod przyłączem ${num(fuseKw)} kW: ${heaviest.name.toLowerCase()} sam pobiera ${num(
+      heaviest.peakKw,
+    )} kW, a do tego dochodzi tło domu. ${fix}`;
+    return;
+  }
+  el('plan-error').hidden = true;
 
   el('plan').innerHTML = planned.placements
     .map(
       (p) => `
       <tr>
         <th scope="row">${p.name}</th>
-        <td>${slotLabel(p.startSlot)}–${slotLabel(p.startSlot + p.slots)}</td>
+        <td>${slotLabel(p.startSlot)}–${slotLabel((p.startSlot + p.slots) % 96)}</td>
         <td class="col-energy">${kwh(p.kwh)}</td>
         <td>${money(p.cost)}</td>
       </tr>`,
     )
     .join('');
 
+  const saving = naive.cost - planned.cost;
   const percent = naive.cost > 0 ? Math.round((saving / naive.cost) * 100) : 0;
+  const overFuse = naive.peakKw > fuseKw + 1e-9;
   el('summary').innerHTML = `
     <div class="summary-row">
       <div><span class="stat-label">Wieczorem, bez planu</span><strong>${money(naive.cost)}</strong></div>
@@ -483,11 +534,79 @@ function renderPlan() {
       <div><span class="stat-label">Z planem</span><strong>${money(planned.cost)}</strong></div>
       <div class="saving"><span class="stat-label">Tego dnia</span><strong>−${money(saving)}</strong><span class="stat-note">${percent}% mniej</span></div>
     </div>
-    <p class="fineprint">Liczby dotyczą wyłącznie energii czynnej w cenie RCE, więc pokazują sam efekt przesunięcia. Opłaty sieciowe i stałe dochodzą osobno i są w raporcie roku.</p>
+    <p class="fineprint">
+      Szczyt w tej dobie: bez planu ${num(naive.peakKw)} kW${overFuse ? ' — ponad przyłączem' : ''}, z planem
+      ${num(planned.peakKw)} kW przy przyłączu ${num(fuseKw)} kW. Liczby dotyczą energii czynnej w cenie RCE,
+      więc pokazują sam efekt przesunięcia; opłaty sieciowe i stałe są w raporcie roku.
+    </p>
   `;
+}
 
-  el('empty').hidden = appliances.length > 0;
-  el('plan-card').hidden = appliances.length === 0;
+/**
+ * The year the day plan is a sample of: the same 365 days the audit prices, the
+ * same cycles, the same fuse. Deferred like the fairness panel, because a year
+ * of days takes about a tenth of a second and the report should paint first.
+ */
+function refreshPlanYear() {
+  const key = JSON.stringify([state.answers, state.operatorId, state.currentGroup, state.phases]);
+  if (state.planYear !== null && state.planYearKey === key) return;
+
+  el('plan-year').textContent = 'Liczę, ile plan jest wart w całym roku…';
+  clearTimeout(planYearTimer);
+  planYearTimer = setTimeout(() => {
+    const plan = planYearFor({ answers: state.answers, prices: state.priceYear, timeline: state.timeline });
+    const rows = billPlanYear({
+      plan,
+      options: state.audit.rows.map((row) => row.option),
+      terms: state.terms,
+      timeline: state.timeline,
+      phases: state.phases,
+      index: state.priceYear.values,
+    });
+    state.planYear = { plan, rows };
+    state.planYearKey = key;
+    renderPlanYear();
+  }, 60);
+}
+
+function renderPlanYear() {
+  const { plan, rows } = state.planYear;
+  const audit = state.audit;
+
+  if (plan.loads.length === 0) {
+    el('plan-year').textContent = 'Bez pralki, zmywarki i auta nie ma czego przesuwać — plan w roku nie istnieje.';
+    return;
+  }
+
+  const label = { washing: 'praniach', dishwasher: 'cyklach zmywarki', ev: 'ładowaniach' };
+  const counts = plan.loads.map((load) => `${load.cycles} ${label[load.id] ?? 'cykli'}`);
+  const list = counts.length === 1 ? counts[0] : `${counts.slice(0, -1).join(', ')} i ${counts[counts.length - 1]}`;
+  const dynamic = rows.find((row) => row.option.indexEnergy !== undefined);
+  const zone = rows.find((row) => row.option.group === 'G12w');
+  const parts = [`W całym roku 2025 plan przenosi ${kwh(Math.round(plan.planned.kwh))} w ${list}.`];
+
+  if (dynamic !== undefined && audit.dynamic !== null) {
+    const premium = audit.dynamic.bill.gross - audit.current.bill.gross;
+    const covered = premium > 0 ? (dynamic.saving / premium) * 100 : 0;
+    const left = premium - dynamic.saving;
+    parts.push(
+      `Na umowie dynamicznej jest wart ${money(dynamic.saving)}, czyli ${num(Math.round(covered))}% z ${money(premium)}, ` +
+        `które ta umowa dodaje przy niezmienionych nawykach` +
+        (left > 0
+          ? ` — po planie zostaje jeszcze ${money(left)} różnicy.`
+          : ` — po planie umowa dynamiczna jest o ${money(-left)} tańsza.`),
+    );
+  }
+
+  if (zone !== undefined) {
+    parts.push(`Na G12w daje ${money(zone.saving)}, a na G11 nic: jedna strefa to jedna cena.`);
+  }
+
+  if (plan.naive.capacityViolations > 0) {
+    parts.push(`Bez planu przyłącze przekracza ${plan.naive.capacityViolations} kwadransów roku, z planem ani jednego.`);
+  }
+
+  el('plan-year').textContent = parts.join(' ');
 }
 
 function renderChart(naive, planned, appliances) {
