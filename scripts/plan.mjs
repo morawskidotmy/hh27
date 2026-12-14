@@ -22,11 +22,13 @@
 import { readFile } from 'node:fs/promises';
 
 import { auditFor, tariffName } from '../src/lib/audit.js';
-import { billPlanYear, planYearFor } from '../src/lib/plan-year.js';
+import { parseCarbonCsv } from '../src/lib/carbon.js';
+import { billPlanYear } from '../src/lib/plan-year.js';
 import { parsePriceCsv } from '../src/lib/series.js';
 import { describeAnswers, profileYear } from '../src/lib/profile.js';
 import { connectionKw } from '../src/lib/schedule.js';
 import { resolveTariffs } from '../src/lib/tariff.js';
+import { planYearTradeoff } from '../src/lib/tradeoff.js';
 import { localDateKey } from '../src/lib/warsaw.js';
 import { answersFromArgs, pln, whole } from './lib/answers.mjs';
 
@@ -39,13 +41,19 @@ if (data.operators[operator] === undefined) {
 }
 
 const prices = parsePriceCsv(await readFile(new URL('../src/data/prices-2025.csv', import.meta.url), 'utf8'));
+const carbon = parseCarbonCsv(await readFile(new URL('../src/data/carbon-2025.csv', import.meta.url), 'utf8'));
 const timeline = profileYear();
 const { options, terms } = resolveTariffs(data);
 
 /** A power in kW with a Polish comma and no trailing zeros: 5,75 / 11. */
 const kw = (value) => value.toFixed(2).replace(/\.?0+$/, '').replace('.', ',');
 
-const plan = planYearFor({ answers, prices, timeline, fuseKw });
+/** A mass in kg: a year's cycles are hundreds, a day's are single digits. */
+const kg = (value) => `${value >= 100 ? whole(value) : value.toFixed(1).replace('.', ',')} kg`;
+
+const trade = planYearTradeoff({ answers, prices, carbon, timeline, fuseKw });
+const plan = trade.cheapest;
+const totalCycles = plan.loads.reduce((sum, load) => sum + load.cycles, 0);
 const audit = auditFor({ answers, data, priceYear: prices, operatorId: operator, currentGroup: 'G11', phases, timeline });
 const mine = audit.rows.map((row) => row.option);
 const rows = billPlanYear({ plan, options: mine, terms, timeline, phases, index: prices.values });
@@ -72,6 +80,16 @@ console.log(`\nBez planu: ${violations(plan.naive)}.`);
 console.log(`Z planem:  ${violations(plan.planned)}.`);
 if (plan.infeasibleDays > 0) console.log(`Dni bez wykonalnego planu: ${plan.infeasibleDays}.`);
 
+// The second objective: the same cycles, counted in grams of the day's mix.
+if (plan.naive.carbonKg !== null) {
+  const savedKg = plan.naive.carbonKg - plan.planned.carbonKg;
+  const share = plan.naive.carbonKg > 0 ? (savedKg / plan.naive.carbonKg) * 100 : 0;
+  console.log(
+    `Emisja cykli (szacunek z miksu wytwórczego): ${kg(plan.naive.carbonKg)} wieczorem, ` +
+      `${kg(plan.planned.carbonKg)} z planem — ${kg(savedKg)} mniej, ${whole(share)}%.`,
+  );
+}
+
 console.log('\nRachunek za same elastyczne obciążenia, brutto (z VAT i akcyzą):');
 console.log(`${'Taryfa'.padEnd(34)}${'Bez planu'.padStart(11)}${'Z planem'.padStart(11)}${'Różnica'.padStart(11)}`);
 for (const row of [...rows].sort((a, b) => a.planned - b.planned)) {
@@ -94,6 +112,14 @@ const fullRows = audit.rows
   .sort((a, b) => a.after - b.after);
 for (const row of fullRows) {
   console.log(`${tariffName(row.option).padEnd(34)}${pln(row.before).padStart(11)} → ${pln(row.after).padStart(11)}`);
+}
+
+if (trade.savedKg > 0.005) {
+  console.log(
+    `\nSuwak złoty/CO₂: przy ${pln(trade.carbonPrice)} zł/kg plan idzie za emisją. To ${kg(trade.savedKg)} mniej ` +
+      `niż plan najtańszy i ${pln(trade.extraCost)} zł więcej w cenie energii, a ${trade.cyclesMoved} z ${totalCycles} cykli wypada w innych kwadransach. ` +
+      'Różnica jest mała, bo tanie godziny są zwykle też czyste.',
+  );
 }
 
 if (dynamic !== undefined && audit.dynamic !== null) {
