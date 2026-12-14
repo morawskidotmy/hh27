@@ -1294,3 +1294,37 @@ dearest; the data still carries them (`fairness.rows[].hurts`, dearest first) an
 `test/audit.test.js` pins the count against the list. A reader who wants the full list has no
 route to it on the page — if that turns out to matter, the `<details>` is one line of markup away
 and this entry is the place to say so.
+
+## 2026-12-14 — The day card opens on three facts, and its paragraph is deleted, not hidden
+
+**Decision.** The day card's opening is a `Taryfa planu` label, the offer as its largest line, the
+day's expensive network window in amber (`Sieć droższa od 06:00 do 18:00: 0,3881 zł/kWh (S3)
+zamiast 0,0893`), and one caption (`krzywa PSE, pobrana dziś o 19:23 · cena giełdowa + sieć i
+opłaty · dom: prognoza`). `describeDay` returns `flag`/`provenance`/`method` and `dayTariffFor`
+returns `name`/`basis`/`window`; neither returns the paragraph any more, and `describeTariffDay`
+is gone.
+
+**Why.** The report card lost its paragraph two iterations ago because a note on the repository
+asked for the purpose and the next action to be obvious without reading one; the day card was the
+last screen that still opened with prose — 238 px of small print at 390 px, 300 px to its first
+number, with the only fact a household can act on today in the third sentence. The same facts as
+one line each cost 251 px, and a zone tariff 154, because it has no class window to report. Deleting
+`describeTariffDay` rather than keeping it for the terminal is the part worth recording: the CLI
+printed the same window twice once the card's line existed, so `npm run tomorrow` now prints the
+same lines the card shows.
+
+**Rejected.** *Keeping the paragraph and putting the window above it* — the window is not an
+addition to the paragraph, it is the paragraph's actionable half, and the rest (what a marginal
+price is, when the compass was fetched) is either visible in the caption or not worth a reader's
+first screen. *A `<details>` for the provenance* — the caption is one line and the assumption
+(`dom: prognoza`) has to stay visible, the way the report's `przy niezmienionym zużyciu` chip
+does. *One amber tone for both the fallback flag and the window* — a card that is not on
+tomorrow's curve is a warning, a window to avoid is advice, and a day the reader picked by hand
+is neither, so `tone` carries three values and the CSS has three looks. *A window line for zone
+tariffs* (G12w's off-peak hours) — those hours are fixed and printed in the report's zone column;
+the compass window is the one that changes every day and cannot be learned once.
+
+**Cost.** At 1100 px the header is 22 px taller than the two paragraphs it replaced (187 against
+165), because the offer's name is set large and the window is a block; the gain there is
+scannability, not height. The window line states the normal rate without its unit (`zamiast
+0,0893`), which reads as a comparison rather than a second price.

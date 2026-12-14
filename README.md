@@ -31,7 +31,7 @@ npm run dev     # http://localhost:5173
 ## Test it
 
 ```bash
-npm test        # node --test, 257 tests, a few seconds
+npm test        # node --test, 259 tests, a few seconds
 npm run audit   # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
 npm run plan    # a year of cycles placed under a deadline and the household's fuse
@@ -114,8 +114,10 @@ prices that year under every tariff of the operator the household is on:
   `src/lib/tomorrow.js` asks PSE for the day-ahead curve it published for the next local date —
   the endpoint answers a browser directly, so there is no key, no proxy and no server. On
   2026-12-14 the card read 96 quarter-hours from 491,64 to 1 839,51 zł/MWh, mean 1 017,16, fetched
-  at 17:11, and headed itself **Plan na jutro**. The line under the heading names the published
-  curve and the forecast beside it, because the household's background is a model. The request is
+  at 17:11, and headed itself **Plan na jutro**. Under the heading it opens on three facts and no
+  paragraph: the tariff the plan is on, the window where that tariff charges more today in amber
+  (`Sieć droższa od 06:00 do 18:00: 0,3881 zł/kWh (S3) zamiast 0,0893`), and one line that says the
+  curve is PSE's, when it was fetched, and that the household's side is a model. The request is
   deferred 300 ms, aborted after 6 s, and every failure — not published yet, no network, an
   incomplete day — leaves the bundled day on screen with one Polish sentence naming which
   happened. A day that changes the clocks is no longer one of those failures: it is 92 or 100
