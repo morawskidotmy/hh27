@@ -20,6 +20,7 @@
     "verify:prices": "node scripts/verify-prices.mjs",
     "verify:load": "node scripts/verify-load.mjs",
     "plan": "node scripts/plan.mjs",
+    "forecast": "node scripts/fit-forecast.mjs",
     "sample:meter": "node scripts/make-meter-sample.mjs"
   }
 }
