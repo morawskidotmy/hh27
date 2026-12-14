@@ -1065,3 +1065,65 @@ readings of the same cennik are visible. The plan's saving on the compass row is
 than it could be — it is what the exchange-priced plan is worth, not what a compass-aware one would
 be. And the bundled compass ages like the other years: `npm run fetch:compass -- --year 2025`
 rebuilds it in about two minutes.
+
+## 2026-12-14 — A plan minimises the tariff's bill, not the exchange price
+
+**Decision.** `marginalPricesFor(option, terms, timeline, {zones, index, compass})` in
+`src/lib/tariff.js` returns what one more kilowatt-hour costs in each quarter-hour under one
+tariff: the seller's energy price (the zone's price, or the index plus the markup for a dynamic
+contract), the operator's network charge of the same zone, the three levies and the excise, in
+PLN/MWh. `schedule()` takes it as `objective` and minimises it instead of `prices`, which still
+report the exchange money; `planYearFor` passes it down a year; `planYearForOptions` solves the
+year once per candidate tariff and bills each plan on its own tariff; `describePlanYear` carries
+the card's sentence so a test can print it. A tariff whose marginal price is the same in every
+slot — G11, and every regulated group that does not follow the market — keeps the exchange-priced
+plan, because a flat objective gives the search nothing to optimise and would return the earliest
+feasible start for every cycle.
+
+**Why.** The bill is a sum over slots of the kilowatt-hours in the slot times that slot's price,
+so this is the number a plan has to minimise, and the exchange price is not it. A household on
+G12w pays 0,622 zł/kWh for energy at a workday noon and 0,413 at night, plus 0,3298 against
+0,0512 of network charge: a factor of two inside the day that the exchange knows nothing about.
+G14dynamic is the same argument with the compass in place of the clock — S3 costs 0,3881 zł/kWh of
+network and S4 2,3756 against S2's 0,0893. Until now the plan followed the exchange and the table
+billed that one plan under every tariff, which answered "what is this plan worth on that offer"
+but never "what is the best plan on that offer". The report recommends a tariff; the plan has to
+be the one that tariff would produce.
+
+**What it says, and the first number is the interesting one.** The flat of four's G12w row goes
+from **57,08 zł to 156,65 zł** a year: the exchange-priced plan ran the cycles at noon, which G12w
+charges at its peak rate, and the plan that reads the tariff leaves the peak zone. G12 goes from
+63,75 to 167,29 zł. On the compass row the gain is small and that is the finding — **260,93 zł
+against 258,43** for the flat of four, 1 283,76 against 1 276,23 for the house with a car — because
+the exchange is already expensive in the hours PSE marks S3, so a plan chasing the cheapest
+quarter-hour has mostly left them. The rows that cannot move do not: G11 pays the same in every
+hour, and the dynamic contract on G11 differs from the exchange by a constant, so both keep
+205,07 zł and 0,00 zł.
+
+**Why the arithmetic is exact rather than approximate.** Every charge a plan can move is linear in
+the kilowatt-hours of a slot, and VAT is one factor on the total, so minimising the marginal price
+per slot minimises the bill. The two charges that are not linear do not move: the standing and
+subscription charges are per month, and the capacity charge is a step function of the year's total,
+which is the same in both arms because a plan moves the same energy. The dynamic cennik's minimum
+price is a monthly average and cannot be attributed to a slot; it binds in no month of the bundled
+year.
+
+**Rejected.** *Keeping one plan and adding a "compass-aware" row beside it* — the table would then
+compare one offer's own best plan against another offer's plan, which is the comparison a switch
+does not make. *Planning on the exchange plus the network charge but not the levies* — the same
+plan and a number that is not what a kilowatt-hour costs; the constants cannot change a ranking,
+so they are carried for honesty and nothing else. *Giving a flat tariff an arbitrary plan* — every
+placement costs the same, the search returns the earliest feasible start, and the page would show
+a 06:00 wash it cannot justify. *Folding the zone into the search as a second axis, the way carbon
+is folded in* — a shadow price is right for carbon because a kilogram is not money; a zone price
+is money, and adding it to the bill is exactly what the bill does.
+
+**Cost.** The card now solves the year once per tariff, about 100 ms for five offers — what the
+deferred card was already spending on two plans, because the search got cheaper at the same time:
+an equal score is pruned when there is no carbon series to break the tie, which is what a zone
+tariff needs since G12w charges sixty starts the same price, and `profileFor` caches its year (six
+entries) because the page now asks for the same household five times in a row. Each row's number
+is the best that offer can do, so two rows are no longer "the same plan" and the sentence has to
+say which tariff moved and by how much. The day card still plans on the exchange price, because
+that is the curve it draws and tomorrow's compass is not fetched yet; a household on G14dynamic
+therefore sees a day plan that ignores the classes, and that is the next item in `PLAN.md`.

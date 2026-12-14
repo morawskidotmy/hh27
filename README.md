@@ -28,7 +28,7 @@ npm run dev     # http://localhost:5173
 ## Test it
 
 ```bash
-npm test        # node --test, 228 tests, a few seconds
+npm test        # node --test, 239 tests, a few seconds
 npm run audit   # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
 npm run plan    # a year of cycles placed under a deadline and the household's fuse
@@ -139,7 +139,10 @@ prices that year under every tariff of the operator the household is on:
   stays 83,13 zł dearer than G11 while G12w is 118,32 zł cheaper. The heat-pump house with a car
   moves 2 540 kWh, saves **979,01 zł** on G12w and **949,95 zł** on the dynamic contract (91% of
   its premium), and stops the usual evening from breaking its own 11 kW connection in 6
-  quarter-hours of the year. On a flat tariff the plan is worth nothing, which is the point;
+  quarter-hours of the year. On a flat tariff the plan is worth nothing, which is the point — and
+  every tariff in the table is planned on its own marginal price, so G12w's row is worth
+  **156,65 zł** against the 57,08 the exchange-priced plan was worth there: the exchange is
+  cheapest at noon on many days, and G12w charges a workday noon at its peak rate;
 - **the złoty/CO₂ slider, and the honest answer it gives**: the scheduler takes a second
   objective — a shadow price for a kilogram of CO₂, `price + carbonPrice × intensity`, searched
   exactly like the money alone — and the day card runs it from 0 to 8,83 zł/kg on the bundled
