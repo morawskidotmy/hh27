@@ -106,6 +106,7 @@ export function calendarAt(utcMs) {
  * @property {number} stepMinutes
  * @property {number} slots
  * @property {Uint8Array} month    1-12
+ * @property {Uint8Array} day      1-31, so a slot can be placed on a date
  * @property {Uint16Array} minutes 0-1439
  * @property {Uint8Array} weekday  0 = Sunday
  * @property {Uint8Array} free     1 when Saturday, Sunday or a statutory holiday
@@ -133,6 +134,7 @@ export function calendarFor(timeline, slots = timeline.slots) {
 
   const stepMs = timeline.stepMinutes * MINUTE;
   const month = new Uint8Array(slots);
+  const day = new Uint8Array(slots);
   const minutes = new Uint16Array(slots);
   const weekday = new Uint8Array(slots);
   const free = new Uint8Array(slots);
@@ -141,16 +143,17 @@ export function calendarFor(timeline, slots = timeline.slots) {
     const utcMs = timeline.startUtc + i * stepMs;
     const localMs = utcMs + warsawOffsetMinutes(utcMs) * MINUTE;
     const dayIndex = Math.floor(localMs / DAY);
-    const [year, monthOfDay] = civilFromDays(dayIndex);
+    const [year, monthOfDay, dayOfMonth] = civilFromDays(dayIndex);
     const dayOfWeek = (((dayIndex + 4) % 7) + 7) % 7;
 
     month[i] = monthOfDay;
+    day[i] = dayOfMonth;
     minutes[i] = Math.round((localMs - dayIndex * DAY) / MINUTE);
     weekday[i] = dayOfWeek;
     free[i] = dayOfWeek === 0 || dayOfWeek === 6 || holidaysOf(year).has(dayIndex) ? 1 : 0;
   }
 
-  const calendar = { startUtc: timeline.startUtc, stepMinutes: timeline.stepMinutes, slots, month, minutes, weekday, free };
+  const calendar = { startUtc: timeline.startUtc, stepMinutes: timeline.stepMinutes, slots, month, day, minutes, weekday, free };
   if (cache.size >= 4) cache.delete(cache.keys().next().value);
   cache.set(key, calendar);
   return calendar;

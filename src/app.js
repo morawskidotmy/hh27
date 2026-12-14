@@ -2,6 +2,7 @@ import { CURRENT_GROUPS, auditFor, fairnessFor, tariffName } from './lib/audit.j
 import { parseCarbonCsv } from './lib/carbon.js';
 import { kwh, money, num, zlPerMwh } from './lib/format.js';
 import { parseLoadCsv } from './lib/load.js';
+import { FULL_YEAR_DAYS, MeterError, parseMeterCsv } from './lib/meter.js';
 import { billPlanYear, planYearFor } from './lib/plan-year.js';
 import { DEFAULT_ANSWERS, QUESTIONS, profileYear } from './lib/profile.js';
 import { priceStats, slotLabel } from './lib/prices.js';
@@ -54,6 +55,8 @@ const state = {
   prices: [],
   stats: null,
   selected: new Set(['washing', 'dishwasher']),
+  /** The household's own meter export, once one is read; null means the model. */
+  meter: null,
 };
 
 let fairnessTimer = null;
@@ -80,6 +83,7 @@ async function boot() {
 
   renderQuestionnaire();
   renderBasis();
+  renderMeter();
   renderDay();
   renderScaleControls();
   update();
@@ -198,6 +202,128 @@ function groupsOf(operatorId) {
   return CURRENT_GROUPS.filter((group) => offered.has(group));
 }
 
+/* ----------------------------------------------------------- meter import */
+
+/**
+ * The household's own export, if it has one.
+ *
+ * A meter beats the questionnaire: the file is the electricity the house really
+ * imported, hour by hour, and every bill on the page is then priced off it. The
+ * file is read in the browser and never leaves it, which is why the summary line
+ * under the picker repeats what was understood — the step, the unit, the days —
+ * so a wrong reading is visible before a złoty figure is believed.
+ *
+ * A file we cannot read is a Polish sentence in the same place, not a stack
+ * trace, and the report keeps the model it had.
+ */
+function renderMeter() {
+  const status = el('meter-status');
+  const reset = /** @type {HTMLButtonElement} */ (el('meter-reset'));
+
+  const show = (text, error = false) => {
+    status.textContent = text;
+    status.classList.toggle('is-error', error);
+  };
+
+  /** Read one export, from a file or from the bundled sample, the same way. */
+  const apply = (text, origin) => {
+    try {
+      state.meter = parseMeterCsv(text);
+      reset.hidden = false;
+      show(`${summaryOf(state.meter)}${origin === '' ? '' : ` ${origin}`}`);
+    } catch (error) {
+      state.meter = null;
+      reset.hidden = true;
+      show(
+        error instanceof MeterError
+          ? error.message
+          : `Nie udało się wczytać pliku: ${error instanceof Error ? error.message : String(error)}.`,
+        true,
+      );
+    }
+    update();
+  };
+
+  el('meter-file').addEventListener('change', async (event) => {
+    const input = /** @type {HTMLInputElement} */ (event.target);
+    const file = input.files?.[0];
+    if (file === undefined) return;
+
+    show('Czytam plik…');
+    try {
+      apply(await file.text(), '');
+    } finally {
+      // Allow the same file to be picked again after it was fixed on disk.
+      input.value = '';
+    }
+  });
+
+  el('meter-sample').addEventListener('click', async () => {
+    show('Wczytuję przykładowy plik…');
+    try {
+      const text = await fetch('./src/data/meter-sample.csv').then((response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.text();
+      });
+      apply(text, 'To plik przykładowy, wygenerowany na potrzeby demonstracji.');
+    } catch (error) {
+      show(`Nie udało się wczytać przykładowego pliku: ${error instanceof Error ? error.message : String(error)}.`, true);
+    }
+  });
+
+  reset.addEventListener('click', () => {
+    state.meter = null;
+    reset.hidden = true;
+    show('');
+    update();
+  });
+
+  renderProfileNote();
+}
+
+/**
+ * What the reader needs to know about the file it just loaded: how much of a
+ * year it measured, at what step, in what unit, and whether the rest of the year
+ * was filled from the model.
+ *
+ * @param {import('./lib/meter.js').MeterFile} meter
+ * @returns {string}
+ */
+function summaryOf(meter) {
+  const unit = { kWh: 'kWh', kW: 'moc w kW', Wh: 'Wh', reading: 'narastający odczyt' }[meter.unit];
+  const days = `${meter.coverage} ${meter.coverage === 1 ? 'dzień' : 'dni'}`;
+  return (
+    `Wczytano ${num(meter.rows)} pomiarów co ${meter.stepMinutes} min (${unit}): ${days}, ` +
+    `${meter.firstDate} – ${meter.lastDate}, ${kwh(meter.totalKwh)} zmierzone. ` +
+    (meter.coverage >= FULL_YEAR_DAYS
+      ? 'Profil pokrywa cały rok.'
+      : 'Pozostałe miesiące uzupełnione sezonem z modelu.')
+  );
+}
+
+/**
+ * The line under the questions that says where the year comes from: the model,
+ * or the household's own meter. It is the label the rest of the page relies on,
+ * so it is written from the profile the audit actually used.
+ */
+function renderProfileNote() {
+  const note = el('profile-note');
+  const measured = state.audit?.profile.measured;
+
+  if (measured === undefined) {
+    note.textContent = 'Zużycie liczymy modelem z Twoich odpowiedzi.';
+    note.classList.remove('is-measured');
+    return;
+  }
+
+  note.textContent =
+    `Rachunek liczony na Twoim liczniku: ${measured.coverage} dni, ` +
+    `${kwh(state.audit.annualKwh)} z sieci w roku` +
+    (measured.calibrated ? ' (pozostałe miesiące z modelu)' : '') +
+    '.';
+  note.classList.add('is-measured');
+}
+
 /* ------------------------------------------------------------------- report */
 
 function update() {
@@ -210,10 +336,12 @@ function update() {
     currentGroup: state.currentGroup,
     phases: state.phases,
     timeline: state.timeline,
+    meter: state.meter,
   });
 
   state.audit = audit;
   renderReport(audit);
+  renderProfileNote();
   el('report-card').setAttribute('aria-busy', 'false');
   refreshFairness();
   refreshPlanYear();
@@ -225,7 +353,8 @@ function renderReport(audit) {
   el('subline').textContent = audit.subline;
   el('assumption').textContent =
     `przy niezmienionym zużyciu · taryfy ${state.data.validFrom.slice(0, 4)} · profil na roku ` +
-    `${localDateKey(state.timeline.startUtc).slice(0, 4)}`;
+    `${localDateKey(state.timeline.startUtc).slice(0, 4)}` +
+    (audit.profile.measured === undefined ? ' · z modelu' : ' · z licznika');
 
   const pv =
     audit.profile.pvUsedKwh > 0
@@ -250,7 +379,7 @@ function renderReport(audit) {
     <div class="stat">
       <span class="stat-label">Zużycie</span>
       <strong>${kwh(audit.annualKwh)}</strong>
-      <span class="stat-note">z sieci w roku${pv}</span>
+      <span class="stat-note">${audit.profile.measured === undefined ? 'z sieci w roku' : 'z licznika w roku'}${pv}</span>
     </div>
   `;
 

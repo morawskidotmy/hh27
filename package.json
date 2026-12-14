@@ -18,6 +18,7 @@
     "verify:data": "node scripts/verify-prices.mjs && node scripts/verify-load.mjs",
     "verify:prices": "node scripts/verify-prices.mjs",
     "verify:load": "node scripts/verify-load.mjs",
-    "plan": "node scripts/plan.mjs"
+    "plan": "node scripts/plan.mjs",
+    "sample:meter": "node scripts/make-meter-sample.mjs"
   }
 }

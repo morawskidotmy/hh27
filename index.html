@@ -44,6 +44,28 @@
             </label>
           </div>
           <p class="fineprint" id="profile-note">Zużycie liczymy modelem z Twoich odpowiedzi.</p>
+          <details class="explain meter" id="meter">
+            <summary>Mam eksport z licznika — wgraj plik CSV</summary>
+            <div id="meter-body">
+              <p class="fineprint">
+                Plik zostaje w Twojej przeglądarce. Wystarczy kolumna z datą i godziną oraz
+                kolumna z energią: co 15, 30 lub 60 minut, w kWh, kW, Wh albo jako narastający
+                odczyt. Krótszy plik uzupełniamy sezonem z modelu. Eksport z licznika to już
+                prąd pobrany z sieci, więc paneli nie odejmujemy drugi raz.
+              </p>
+              <label class="field meter-field">
+                <span>Eksport z licznika (CSV)</span>
+                <input id="meter-file" type="file" accept=".csv,text/csv,text/plain" />
+              </label>
+              <p class="fineprint" id="meter-status" role="status"></p>
+              <div class="meter-actions">
+                <button type="button" class="meter-reset" id="meter-sample">
+                  Wypróbuj na przykładowym eksporcie
+                </button>
+                <button type="button" class="meter-reset" id="meter-reset" hidden>Wróć do modelu</button>
+              </div>
+            </div>
+          </details>
         </section>
 
         <section class="card" id="report-card" aria-labelledby="report-title" aria-busy="true">

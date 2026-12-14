@@ -24,6 +24,7 @@
  */
 
 import { money } from './format.js';
+import { measuredProfile, meterYear } from './meter.js';
 import { hourlyAveraged, priceStats } from './prices.js';
 import { DEFAULT_ANSWERS, profileFor, profileYear } from './profile.js';
 import { billFor, dynamicOptionFor, resolveTariffs, zonesFor } from './tariff.js';
@@ -170,6 +171,7 @@ function indexOf(priceYear, timeline) {
  * @param {{startUtc: number, stepMinutes: number, slots?: number}} [input.timeline]
  * @param {{startUtc: number, values: number[]} | null} [input.carbon]  parsed carbon year
  * @param {{startUtc: number, values: number[]} | null} [input.priceYear] parsed price year
+ * @param {import('./meter.js').MeterFile | null} [input.meter]  the household's own export, if it uploaded one
  * @returns {Audit}
  */
 export function auditFor({
@@ -182,6 +184,7 @@ export function auditFor({
   timeline = profileYear(),
   carbon = null,
   priceYear = null,
+  meter = null,
 }) {
   const operator = operatorFor(data, operatorId);
   const { options, terms } = resolveTariffs(data);
@@ -192,7 +195,10 @@ export function auditFor({
     ...(dynamic === null ? [] : [dynamic]),
   ];
 
-  const profile = profileFor(answers, timeline);
+  // The household's own meter beats the model of it, and a partial export is
+  // calibrated against the model so the months it does not cover keep a season.
+  const model = profileFor(answers, timeline);
+  const profile = meter === null ? model : measuredProfile(model, meterYear(meter, timeline, { model }), meter);
   const kwhPerSlot = targetKwh === null ? profile.kwhPerSlot : scale(profile.kwhPerSlot, targetKwh / profile.annualKwh);
   const annualKwh = targetKwh === null ? profile.annualKwh : targetKwh;
 

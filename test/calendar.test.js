@@ -37,13 +37,14 @@ test('the calendar agrees with the readable date functions on every slot of the 
     const slow = slowMoment(utcMs);
     if (
       calendar.month[i] !== slow.month ||
+      calendar.day[i] !== slow.day ||
       calendar.minutes[i] !== slow.minutes ||
       calendar.free[i] !== (slow.free ? 1 : 0)
     ) {
       assert.fail(
         `slot ${i} (${localDateKey(utcMs)} ${localClock(utcMs)}): ` +
-          `calendar ${calendar.month[i]}/${calendar.minutes[i]}/${calendar.free[i]} ` +
-          `against ${slow.month}/${slow.minutes}/${slow.free}`,
+          `calendar ${calendar.month[i]}/${calendar.day[i]}/${calendar.minutes[i]}/${calendar.free[i]} ` +
+          `against ${slow.month}/${slow.day}/${slow.minutes}/${slow.free}`,
       );
     }
   }

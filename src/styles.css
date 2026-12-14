@@ -682,3 +682,69 @@ table.tariffs tr.row-current {
     display: none;
   }
 }
+
+/* -------------------------------------------------------------- meter import */
+
+.meter {
+  margin-top: 14px;
+}
+
+.meter-field {
+  margin-top: 12px;
+}
+
+.meter-field input[type='file'] {
+  font: inherit;
+  font-size: 0.85rem;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+  max-width: 100%;
+}
+
+.meter-field input[type='file']::file-selector-button {
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--text);
+  background: rgba(11, 16, 32, 0.75);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 7px 12px;
+  margin-right: 10px;
+  cursor: pointer;
+}
+
+.meter-field input[type='file']::file-selector-button:hover {
+  border-color: rgba(245, 158, 11, 0.6);
+}
+
+.meter-reset {
+  margin-top: 10px;
+  font: inherit;
+  font-size: 0.82rem;
+  color: var(--amber-soft);
+  background: none;
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  border-radius: 999px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.meter-reset:hover {
+  background: rgba(245, 158, 11, 0.12);
+}
+
+#meter-status.is-error {
+  color: var(--red);
+}
+
+#profile-note.is-measured {
+  color: #d5dcf5;
+}
+
+.meter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}

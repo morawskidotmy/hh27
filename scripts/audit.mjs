@@ -15,6 +15,7 @@
  *   node scripts/audit.mjs --kwh 6000            # the same shape, scaled to 6 000 kWh
  *   node scripts/audit.mjs --phases three        # a three-phase installation
  *   node scripts/audit.mjs --operator pge        # the other distribution operator
+ *   node scripts/audit.mjs --meter export.csv    # the household's own export instead of the model
  *
  * Every figure is "at unchanged consumption": the household keeps the habits
  * the profile describes, so a zone tariff is only cheaper if those habits
@@ -26,13 +27,32 @@ import { readFile } from 'node:fs/promises';
 
 import { FAIRNESS_PANEL, auditFor, fairnessFor, tariffName } from '../src/lib/audit.js';
 import { parseCarbonCsv } from '../src/lib/carbon.js';
+import { MeterError, parseMeterCsv } from '../src/lib/meter.js';
 import { describeAnswers, profileFor, profileYear } from '../src/lib/profile.js';
 import { parsePriceCsv } from '../src/lib/series.js';
 import { billFor, dynamicOptionFor, resolveTariffs } from '../src/lib/tariff.js';
 import { localDateKey } from '../src/lib/warsaw.js';
 import { answersFromArgs, pln as plnFormat, whole as wholeFormat } from './lib/answers.mjs';
 
-const { answers, operator, phases: phaseKey, targetKwh } = answersFromArgs(process.argv.slice(2));
+const argv = process.argv.slice(2);
+const { answers, operator, phases: phaseKey, targetKwh } = answersFromArgs(argv);
+
+const meterAt = argv.indexOf('--meter');
+let meter = null;
+if (meterAt !== -1) {
+  const path = argv[meterAt + 1];
+  if (path === undefined) {
+    console.error('--meter needs a path to a CSV export');
+    process.exit(1);
+  }
+  try {
+    meter = parseMeterCsv(await readFile(path, 'utf8'));
+  } catch (error) {
+    if (!(error instanceof MeterError)) throw error;
+    console.error(`Nie mogę wczytać pliku: ${error.message}`);
+    process.exit(1);
+  }
+}
 
 const pln = plnFormat;
 const whole = wholeFormat;
@@ -49,14 +69,25 @@ const priceYear = parsePriceCsv(await readFile(new URL('../src/data/prices-2025.
 const { options, terms } = resolveTariffs(data);
 
 const timeline = profileYear();
-const audit = auditFor({ answers, data, carbon, priceYear, operatorId: operator, phases: phaseKey, targetKwh });
+const audit = auditFor({ answers, data, carbon, priceYear, operatorId: operator, phases: phaseKey, targetKwh, meter });
 const fairness = fairnessFor({ data, priceYear, operatorId: operator, phases: phaseKey });
-const profile = profileFor(answers, timeline);
+const profile = audit.profile;
 
 const months = ['styczeń', 'luty', 'marzec', 'kwiecień', 'maj', 'czerwiec', 'lipiec', 'sierpień', 'wrzesień', 'październik', 'listopad', 'grudzień'];
 
 console.log(`Taryfy ${data.validFrom.slice(0, 4)}, grupy G, instalacja ${phaseKey === 'threePhase' ? 'trójfazowa' : 'jednofazowa'}.`);
 console.log(describeAnswers(answers));
+
+if (meter !== null) {
+  const unitLabel = { kWh: 'kWh', kW: 'moc w kW', Wh: 'Wh', reading: 'narastający odczyt' }[meter.unit];
+  console.log(
+    `Licznik: ${whole(meter.rows)} pomiarów co ${meter.stepMinutes} min (${unitLabel}), ${meter.coverage} dni ` +
+      `${meter.firstDate} – ${meter.lastDate}, ${whole(meter.totalKwh)} kWh zmierzone. ` +
+      (profile.measured.calibrated
+        ? `Rok przeliczony na ${whole(profile.annualKwh)} kWh: kształt doby z pliku, sezon z modelu.`
+        : 'Rok zmierzony w całości, bez kalibracji.'),
+  );
+}
 
 const deviation = audit.annualKwh / profile.referenceKwh - 1;
 console.log(
