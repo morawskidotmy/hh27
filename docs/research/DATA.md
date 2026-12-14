@@ -237,13 +237,86 @@ refuses a response whose resolution, unit, timezone or slot count has changed.
 - **Average household price.** URE, *Średnia cena energii elektrycznej dla gospodarstw
   domowych*: 2025 — **0.9198 zł/kWh** including distribution; 2024 — 0.8280; 2023 — 0.7840.
   <https://www.ure.gov.pl/pl/energia-elektryczna/ceny-wskazniki/7853,Srednia-cena-energii-elektrycznej-dla-gospodarstw-domowych.html>
-- **Tariff price lists.** Seller tariffs are approved annually by URE. The 2026 PGE Obrót
-  list, for example, prices G11 energy at 0.6189 zł/kWh gross, or 1.0991 zł/kWh including
-  distribution. Tauron, Enea, Energa and Stoen publish their own. Each table must be
-  transcribed with its decision date and a link, never from memory.
 - **Dynamic distribution tariffs.** Tauron's G14 Dynamic has applied since 1 January 2025;
   Stoen's G12eko was approved on 17 December 2025; three distribution operators had
   introduced such a tariff during 2025 (URE report on dynamic contracts, 2025).
+
+### The 2026 household tariffs, `src/data/tariffs.json`
+
+Two sellers of last resort and the two distribution operators they are paired with, for
+groups G11, G12 and G12w. Every rate is transcribed from the URE-approved tariff document
+below, netto, as printed. Nothing here comes from a comparison site.
+
+| Document | Company | Decision | Valid |
+| --- | --- | --- | --- |
+| [TauronSprzedaz.pdf](https://bip.ure.gov.pl/download/3/20340/TauronSprzedaz.pdf) | TAURON Sprzedaż | `DRE.WRE.4211.53.10.2025.ASa1`, 17 Dec 2025 | 2026-01-01 … 2026-12-31 |
+| [PGEObrot.pdf](https://bip.ure.gov.pl/download/3/20342/PGEObrot.pdf) | PGE Obrót | `DRE.WRE.4211.55.10.2025.JTr`, 17 Dec 2025 | 2026-01-01 … 2026-12-31 |
+| [wyciąg … grup G](https://tauron-dystrybucja.pl/-/media/offer-documents/dystrybucja/aktualna-taryfa/wyciag-z-taryfy-td-sa-na-rok-2026-dla-odbiorcow-grup-g.ashx) | TAURON Dystrybucja | `DRE.WRE.4211.54.8.2025.ASa1`, 17 Dec 2025 | 2026-01-01 … 2026-12-31 |
+| [wyciąg … 01.01.2026](https://pgedystrybucja.pl/content/download/cd45f59eac0f9136b8fa66d3c0180f85/file/wyciag-z-taryfy-dla-uslug-dystrybucji-energii-elektrycznej-obowiazujacej-od-dnia-01.01.2026r.pdf) | PGE Dystrybucja | `DRE.WRE.4211.50.7.2025.JTr`, 17 Dec 2025 | 2026-01-01 … 2026-12-31 |
+
+Energy price, PLN/kWh netto. Neither tariff has a commercial fixed charge (*opłata handlowa*).
+
+| Seller | G11 | G12 dzień / noc | G12w szczyt / pozaszczyt |
+| --- | --- | --- | --- |
+| TAURON Sprzedaż | 0.4970 | 0.5430 / 0.4130 | 0.6220 / 0.4130 |
+| PGE Obrót | 0.4982 | 0.5656 / 0.3718 | 0.5821 / 0.4235 |
+
+Network charge, PLN/kWh netto, and the standing charge, PLN/month netto. PGE's G12w prices
+sit in its own "dzienna / nocna" columns; the two operators name the same two zones
+differently, and the data keeps each operator's words because they are what appears on a
+bill.
+
+| Operator | G11 | G12 dzień / noc | G12w szczyt / pozaszczyt | Standing 1-faz / 3-faz |
+| --- | --- | --- | --- | --- |
+| TAURON Dystrybucja | 0.2464 | 0.2841 / 0.0558 | 0.3298 / 0.0512 | 7.38 / 10.86 (all three groups) |
+| PGE Dystrybucja | 0.3469 | 0.4014 / 0.0765 | 0.4276 / 0.0845 | G11 5.50 / 9.98 · G12 8.50 / 14.40 · G12w 9.15 / 14.98 |
+
+Charged on every kWh in every group, netto: jakościowa **0.0332**, OZE **0.0073**,
+kogeneracyjna **0.0030**, excise **0.0050**. The capacity charge (*opłata mocowa*) is a
+monthly flat rate by annual consumption: **4.29** below 500 kWh, **10.31** to 1 200,
+**17.18** to 2 800, **24.05** above. The abonament is **4.56** (Tauron) and **4.50** (PGE)
+per month for a one-month settlement cycle.
+
+**Zone hours.** TAURON G12 puts 22:00–06:00 and 13:00–15:00 in the cheap zone all year and
+every day; G12w moves all hours of Saturdays, Sundays and statutory holidays there too. PGE
+adds a seasonal split: in the summer half (1 April – 30 September) the day zone runs
+06:00–15:00 and 17:00–22:00, in the winter half 06:00–13:00 and 15:00–22:00, with the
+afternoon dip in the cheap zone; G12w adds the whole weekend and every holiday. Both
+operators state that the metering clocks are set to winter time and not changed during
+summer time unless the meter maintains the hours itself — the one modelling choice this
+table leaves open, recorded in `docs/DECISIONS.md`.
+
+**The check.** Two independent published annual bills reconcile with this table to the
+grosz, which is what makes the transcription trustworthy rather than merely careful:
+
+| Case, 1 800 kWh, no abonament | Published | `npm run audit` |
+| --- | --- | --- |
+| TAURON G11, single-phase | **2 115,77 zł** brutto | 2 115,77 |
+| PGE Obrót G11, single-phase | **2 313,19 zł** brutto | 2 313,19 |
+| PGE Obrót G11, three-phase | **2 379,31 zł** brutto | 2 379,31 |
+
+The published figures are Selectra's, read 2026-12-14; the rates above are the URE
+decisions. The two agree only if the chain — energy + network + three levies + excise +
+standing charge + capacity charge, then VAT on the whole — is built the way an invoice is,
+so `test/tariff.test.js` pins all three to the grosz.
+
+**Caveats, all of them small and all of them stated.**
+
+- Jakościowa was **0.0331** in the December 2025 decisions and rose to **0.0332** from
+  1 February 2026, after PSE's transmission tariff changed. We use 0.0332 for the whole
+  year, which is 0.18 zł on a 1 800 kWh year and identical in every tariff, so it cannot
+  move a ranking.
+- From 1 October 2026 the *abonament* moved from the operator to the seller, at 4.59 zł
+  netto for PGE Obrót (URE, 17 November 2026). The amount barely changes and we keep one
+  figure for the year.
+- Only G11, G12 and G12w are transcribed. G13, G12n, G12as, G12e and G14dynamic wait, as do
+  Enea, Energa and Stoen.
+- The **spread a household can act on is smaller than the spread in the table**. A household
+  cannot choose its operator, so the comparison that matters is within one operator: on the
+  stated 2 000 kWh shape, Tauron's three groups span 91 zł a year and PGE's span 170 zł,
+  while the gap between the two operators' best tariffs is 316 zł. The seller barely
+  matters at all: the two regulated G11 prices are 2 grosze per kWh apart. The audit must
+  therefore say *which* of these numbers is a choice.
 
 ## 5. Market context worth quoting in the interface
 

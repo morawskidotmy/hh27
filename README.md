@@ -26,7 +26,8 @@ npm run dev     # http://localhost:5173
 ## Test it
 
 ```bash
-npm test        # node --test, 60 tests
+npm test        # node --test, 80 tests
+npm run audit   # a year's bill under every bundled tariff
 ```
 
 There are no runtime dependencies, so a clean clone runs without `npm install`.
@@ -66,14 +67,21 @@ A skeleton on one real day of PSE prices, over a bundled year:
   17:00 until 07:00;
 - a plan that puts each load in its cheapest feasible window, and the saving against a
   typical evening schedule;
+- **the 2026 household tariffs**, transcribed from the URE decisions of 17 December 2025 for
+  TAURON and PGE, groups G11, G12 and G12w, with every zone schedule and every levy. The
+  engine turns a year of quarter-hours into an itemised bill — energy, network, three levies,
+  excise, standing charge, capacity charge, abonament, then VAT — and reproduces three
+  published annual bills to the grosz. `npm run audit` prints the ranked result for a stated
+  household;
 - tests that check the chosen window against a brute-force search, that no load overruns
   its deadline, that an overnight window wraps past midnight, that the bundled years have
-  every quarter-hour of every local day including the two the clock changes, and that the
-  carbon year agrees with an independent published estimate to within 20%.
+  every quarter-hour of every local day including the two the clock changes, that the
+  carbon year agrees with an independent published estimate to within 20%, and that every
+  zone boundary is where the tariff says it is in Polish local time.
 
 It is a skeleton: loads are placed independently, so the main fuse is not yet a constraint,
-and the year is not yet replayed through a household. `PLAN.md` is the order the rest
-happens in.
+the household is a stated shape rather than a questionnaire, and there is no audit screen
+yet. `PLAN.md` is the order the rest happens in.
 
 ## Layout
 
@@ -85,10 +93,13 @@ src/lib/prices.js     price series, window cost, cheapest window
 src/lib/load.js       the national load year, same codec under its own column
 src/lib/carbon.js     the fuel factors, the method, and one quarter-hour's intensity
 src/lib/schedule.js   appliances, windows, the day plan
+src/lib/tariff.js     zones, holidays, and a year of quarter-hours as a bill
+src/lib/holidays.js   the statutory non-working days, computed from Easter
 src/lib/warsaw.js     Polish wall clock: the EU summer-time rule, local dates
 src/lib/format.js     Polish number formatting
 src/data/             bundled datasets, with provenance in each file
 scripts/serve.mjs     static file server for development
+scripts/audit.mjs     a year's bill under every bundled tariff, for a stated household
 scripts/lib/          the PSE fetch, the dense year and the spot check, shared by both datasets;
                       the energy-charts mix, one year per request
 scripts/fetch-prices.mjs   rebuild a year of prices from PSE
@@ -111,7 +122,9 @@ licence notes are in [`docs/research/DATA.md`](docs/research/DATA.md).
 - **Prices and load**: PSE, the Polish transmission operator, at 15-minute resolution.
 - **Generation mix**: energy-charts.info (Fraunhofer ISE), 15-minute, CC BY 4.0 — the
   source of the carbon-intensity estimate, credited in the page footer.
-- **Tariff prices**: sellers' lists approved by URE, transcribed with their decision dates.
+- **Tariff prices**: the 2026 tariffs approved by URE for TAURON and PGE, transcribed into
+  `src/data/tariffs.json` with each decision number and source document. The rates, the zone
+  hours and the caveats are in [`docs/research/DATA.md`](docs/research/DATA.md) §4.
 
 No API keys, no paid services, no LLM calls, no personal data leaving the browser.
 

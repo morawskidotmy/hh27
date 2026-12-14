@@ -217,3 +217,56 @@ and a more interesting demo than a trade-off that does not exist.
 11% above Ember's 588.6, and a juror who checks will find the gap. The file header, DATA.md
 and the test that keeps us within 20% of Ember all state it rather than hide it. Net imports
 are excluded, so this is the domestic mix, not what a household actually consumed.
+
+## 2026-12-14 — The operator owns the zone hours, the seller owns the price
+
+**Decision.** `src/data/tariffs.json` keeps one zone schedule and one network price list per
+*operator* group, and one energy price list per *seller* group. A seller names the operator
+it sells on, and only that pairing is ever billed.
+
+**Why.** A household cannot choose its distribution operator: it is wherever the house is.
+The operator owns the meter and publishes the hours a zone covers; the seller prices the
+same zones. That is why the two sellers' G11 prices differ by 2 grosze per kWh while the
+two operators' network charges differ by 10 grosze — the choice a household actually has is
+much narrower than a table of six tariffs suggests, and the data shape should not let the
+code forget it.
+
+**Cost.** A seller cannot be priced against a foreign operator, so the audit compares within
+an operator for the real choice and across operators only as information. `resolveTariffs`
+refuses a seller naming an operator it does not have, and `billFor` refuses a zone it has no
+price for rather than producing a `NaN` bill.
+
+## 2026-12-14 — Zones are wall-clock hours; the meter clock is a stated assumption
+
+**Decision.** A zone boundary is a Europe/Warsaw wall-clock hour. `zoneAt` reads the local
+date, weekday, holiday and clock time of a slot and nothing else.
+
+**Why.** Both 2026 distribution tariffs say the metering clocks are set to winter time and
+not changed during summer time, *unless* the control device keeps zone hours through both
+(TAURON §3.2.2, PGE §2.2). The literal reading shifts every zone boundary an hour later on
+the wall clock for the summer half of the year. We model the other branch, because a
+household on any of these tariffs that also wants a dynamic contract needs a remote-read
+meter, and those maintain the hours themselves. It is also the reading a person uses when
+they decide whether to start the washing machine now, which is what the product is for.
+
+**Cost.** For a meter that really does stay on winter time, every summer zone assignment is
+an hour off, and the bill with it. The change is one line in `zoneAt` (compute the offset as
+a fixed 60 minutes) and is not made yet. If a user reports that their meter disagrees with
+the plan, this is the first thing to check, not the last.
+
+## 2026-12-14 — G13, the dynamic contract and three operators wait, for stated reasons
+
+**Decision.** The first audit covers G11, G12 and G12w for Tauron and PGE. G13, G12n,
+G12as, G12e and G14dynamic, and the Enea, Energa and Stoen areas, are not transcribed yet.
+
+**Why.** G13 is a third zone with its own seasonal hours and buys a household almost nothing
+over G12w; it is transcription work, not insight. The dynamic contract is the opposite — it
+is the product's headline — but it is priced off TGE's RDN Fixing I, and what we bundle is
+PSE's RCE, which is a day-ahead index derived from the same market but not the same series.
+A dynamic figure built on RCE would sit in the headline with an error nobody can size, and
+the distribution side is G14dynamic's four usage classes, which is a second mechanism. It
+needs its own iteration and its own entry here.
+
+**Cost.** The audit's best tariff is a regulated one for now, and the interesting claim —
+that a household which moves load beats every regulated tariff — waits one iteration. The
+interface must say which operators and groups it covers rather than implying it is complete.

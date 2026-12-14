@@ -3,24 +3,38 @@
 The backlog the loop executes, in order. One item per iteration unless an item is trivial.
 Every item ends with something checkable — a command, a number, or a rendered screen.
 
-**Next three:** transcribe the Tauron and PGE 2026 tariffs · turn eight answers into a
-year-long hourly profile · the cost engine that turns a profile and a tariff into a bill.
+**Next three:** turn eight answers into a year-long profile · the audit screen with the
+headline sentence and the fairness view · the dynamic contract as a seventh option.
 
 ## Where the project is
 
-A running skeleton on real data, with three bundled years on one timeline. One page shows a
-real PSE day (2026-12-13), lets you pick appliances, and places them on the cheapest
-feasible window, with the saving against a typical evening schedule. The whole of 2025 is
-bundled three times, slot for slot on the same 35 040 quarter-hours: 239 kB of day-ahead
-prices, 309 kB of national load and 242 kB of grid carbon intensity, each with a script
-that rebuilds it and a test that pins it. 60 tests pass with no install step.
+A running skeleton on real data, with three bundled years on one timeline, a transcribed
+2026 tariff table for two sellers and two operators, and an engine that turns a year of
+quarter-hours into a bill. One page shows a real PSE day (2026-12-13), lets you pick
+appliances, and places them on the cheapest feasible window, with the saving against a
+typical evening schedule. The whole of 2025 is bundled three times, slot for slot on the
+same 35 040 quarter-hours: 239 kB of day-ahead prices, 309 kB of national load and 242 kB of
+grid carbon intensity, each with a script that rebuilds it and a test that pins it. 80 tests
+pass with no install step.
 
 ```bash
-npm test              # 60 tests, node --test
+npm test              # 80 tests, node --test
 npm run dev           # http://localhost:5173
+npm run audit         # a year's bill under every bundled tariff, 2 000 kWh by default
+npm run audit -- --kwh 6000 --phases three
 npm run verify:data   # re-fetch 9 days from PSE (4 price, 5 load), compare to the last decimal
 npm run fetch:carbon  # rebuild the carbon year from one request, about three seconds
 ```
+
+What the 2026 tariffs say, and what the audit already answers: a 2 000 kWh flat of four with
+an evening-peaked shape pays **2 286,89 zł** on TAURON G12w and **2 602,86 zł** on PGE G12,
+a spread of **315,97 zł** — but a household cannot choose its operator, so the number it can
+act on is smaller. Within TAURON the three groups span **91 zł** a year and within PGE
+**170 zł**; the two regulated G11 sellers are 2 grosze per kWh apart, so the seller barely
+matters and the *group* is the decision. At 6 000 kWh, the house with a heat pump, the same
+spread is **1 009,65 zł**, because the network charge is most of the bill. Both sellers'
+G11 bills at 1 800 kWh reproduce the published annual figures to the grosz, which is the
+check that the transcription and the invoice chain are both right.
 
 What the 2025 prices say, and what the product is built on: the year averages
 **441.87 zł/MWh**, ran from **−532.33** (19 June, 14:00) to **1 864.27** (2 June, 20:00),
@@ -53,19 +67,20 @@ they part.
 - [x] Fetch a full year of national load into `src/data/load-2025.csv` — `scripts/fetch-load.mjs` writes 35 040 rows in 309 kB on the price timeline (0 gaps), `npm run verify:load` matched 480 of 480 rows at 0.00 MW across the two clock-change days and both extremes, documented in `DATA.md`
 - [x] Compute carbon intensity for the year into `src/data/carbon-2025.csv` — `scripts/fetch-carbon.mjs` writes 35 040 slots in 242 kB from a single energy-charts request, the formula, the factors and the excluded series are in the file's own header, the year runs **294.92–904.79** g CO₂eq/kWh with a mean of **656.04**, and `test/carbon.test.js` keeps that mean within 20% of Ember's published 588.6
 - [x] Confirm the licence for energy-charts data and record the attribution string in `DATA.md` and in the interface footer — the v2 response declares `CC BY 4.0 … attribution: energy-charts.info`, `DATA.md` §3 records it with the terms, and the footer credits *energy-charts.info / Fraunhofer ISE, CC BY 4.0*, checked by screenshot at 390 and 1100 px
-- [ ] Transcribe 2026 tariffs for Tauron and PGE into `src/data/tariffs.json` — each entry carries its source URL and validity date, and a test asserts every tariff has an energy price, a distribution price and a fixed charge
+- [x] Transcribe 2026 tariffs for Tauron and PGE into `src/data/tariffs.json` — two sellers times three groups, each with the decision number, the source URL and the validity period of its URE document; `test/tariff.test.js` asserts every tariff prices every zone it can bill and carries both standing charges, and three published annual bills reproduce to the grosz. G13, G12n, G12as, G12e and G14dynamic are deliberately left out; `docs/DECISIONS.md` says why
 - [x] A test that the bundled years are complete — `test/data.test.js`: all three files start on the same instant with 35 040 slots, 365 local days each, 96 slots per day except 92 on 2025-03-30 and 100 on 2025-10-26, no gap between consecutive instants, no load jump a system could not make, and the extremes of every year pinned
 
 ## Phase 2 — the household
 
-- [ ] Questionnaire to a year-long hourly profile — eight answers produce 35 040 values, and the annual total lands within 15% of the URE average for that household size
+- [ ] Questionnaire to a year-long hourly profile — eight answers produce 35 040 values on the bundled timeline, which is the array `billFor` in `src/lib/tariff.js` already takes, and the annual total lands within 15% of the URE average for that household size
 - [ ] Validate the generated profile against a known shape — a household with no heat pump peaks in the evening and is flat at night; a heat pump household has a winter/summer ratio above 2
 - [ ] Import a meter export — a CSV of timestamped kWh is parsed in the browser, validated, and replaces the generated profile; malformed files produce a Polish error, not a stack trace
 
 ## Phase 3 — the audit
 
-- [ ] Cost engine: a profile and a tariff give a yearly bill — one hand-computed example matches to the grosz, including fixed charges
-- [ ] Audit across every bundled tariff and operator — the report ranks them and shows the gap against the current one
+- [x] Cost engine: a profile and a tariff give a yearly bill — `src/lib/tariff.js` splits a year of quarter-hours into energy, network charge, three levies, excise, standing charge, capacity charge and abonament, then VAT on the whole; the three published annual bills match to the grosz, the capacity band reads the total to the watt-hour so a year of exactly 1 200 kWh stays in its band, and `npm run audit` prints the ranked bills for a stated 2 000 kWh shape
+- [ ] Audit across every bundled tariff and operator — the engine can already rank them (`npm run audit`); what is missing is the report itself, with the gap against the tariff the household is on now
+- [ ] Dynamic contract as a seventh option — priced off the day-ahead curve we bundle plus a published seller margin, with the error against TGE's Fixing I stated rather than hidden, and G14dynamic's four usage classes on the network side
 - [ ] Fairness view — for each tariff, who pays more than on the current one, so the report cannot recommend a tariff that hurts the household it is shown to
 - [ ] Report screen — the ranked list, the headline sentence with a złoty figure, and the "przy niezmienionym zużyciu" label visible without scrolling; the CO₂ figure carries its estimate label and its method one tap away
 
