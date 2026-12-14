@@ -1575,3 +1575,52 @@ one, because the plan prices its cycles without the roof; the sentence carries t
 `afterPlanFor` throws when an offer has no unchanged bill, which is a programming error rather than a
 user state. And the answer depends on the tariff table: a January update moves these numbers, and
 `test/marginal.test.js` pins them to the grosz so the move is visible.
+
+## 2026-12-14 — The roof is spent on the plan, and the after-plan bill is computed on what is bought
+
+**Decision.** `profileFor` returns `pvSurplusKwh` — the production a house did not use, quarter-hour
+by quarter-hour, which is exactly what it exports — and the plan spends it. `backgroundYear` carries
+the surplus with the house the plan cannot move, and that house now keeps the **dryer and the air
+conditioner**, because they are not in `APPLIANCES` and the search never places them. `planYearFor`
+takes the surplus, bills both arms on `importKwhPerSlot = max(0, cycles − surplus)` and discounts the
+search's objective by the share of the wash's peak quarter-hour (0,5 kWh) the surplus covers.
+`planYearForOptions` keeps the marginal objective on a flat tariff when there is a roof, because the
+roof breaks the tie. The card's hedge (*Plan liczy cykle bez paneli…*) is gone and the plan card says
+what the roof covers.
+
+**Why.** The after-plan bill is the product's headline figure and it was too high for every prosumer:
+the plan priced its cycles on the tariff and `afterPlanFor` subtracted that price from an audit bill
+the panels had already netted, so the two arms described different houses. With the surplus netted
+the flat of four with 6 kWp falls from **1 939,96 to 1 780,40 zł** (−159,56), 2 kWp is worth 90,57 and
+the heat-pump house with a car 125,15. The plan moves too: 284 of the flat's 380 kWh are covered and
+the wash and the dishwasher leave the evening for 07:00–14:00. The model's own convention says an
+exported kilowatt-hour is worth nothing (`profile.js` counts only self-consumption), so a surplus
+kWh a cycle takes is free; before this pass the plan and the bill disagreed about that, and the
+sentence apologised instead of computing.
+
+**Why the search is approximate and the bill is not.** A quarter-hour's surplus is finite and shared
+by every cycle placed in it. Making the search exact would need the surplus as joint state beside the
+fuse; instead the objective discounts a slot by `1 − surplus / 0,5 kWh`, which is exact for a wash's
+peak and pessimistic for its tail, and the bill is computed on the placements slot by slot, so the
+figure is right even where the placement is optimistic. The car is the case that matters — 7,4 kW
+against a roof's 2–4 kW — and its window (17:00–07:00) has no sun: it finds 220 kWh of roof in a
+whole year.
+
+**Rejected.** *Leaving the bill and the hedge as they were* — the sentence was the last place the
+product admitted a figure it could compute. *Netting the bill without moving the plan* — exact, but a
+PV household's wash would still run at 19:00 while its own roof gave the noon away. *Crediting the
+export at a net-billing rate* — no keyless public source for the monthly rate, and it would move every
+bill in the product; the documented simplification is that exports earn nothing, and the plan now
+follows it instead of contradicting it. *A hard threshold for a free slot* — a winter noon with a
+trickle of sun would jump between free and paid. *Making the day card roof-aware in the same pass* —
+it needs the day's own production, an effective price the chart can explain and a *why* row that names
+the roof; `PLAN.md` carries it as the next item, and until then the year card is the one that tells a
+prosumer the truth.
+
+**Cost.** Two cycles placed in the same sunny quarter-hour are both treated as free even when the roof
+covers one, so a big roof can place slightly more than it covers; the bill nets it and the number
+stays right. A PV household's after-plan ranking can change, because its plan's hours changed — the
+flat of four lands on G12w at 1 780,40 instead of the compass row. A household with a dryer or an air
+conditioner now has a heavier background, which moves its fuse peak and its forecast: the honest
+direction, but a number that changed. And the day card still plans on the tariff's price, so on a flat
+day it says nothing can move while the year card moves the same cycles — the next iteration's work.
