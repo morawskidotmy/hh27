@@ -30,6 +30,7 @@ import { calendarFor } from './calendar.js';
 import { carbon as grams, kwh as kwhText, money, num } from './format.js';
 import { SLOT_HOURS } from './prices.js';
 import { profileFor, normalizeAnswers } from './profile.js';
+import { roofedPrices } from './roofday.js';
 import { APPLIANCES, NAIVE_TIMES, connectionKw, loadShape, schedule } from './schedule.js';
 import { billFor, marginalPricesFor, tariffName, zonesFor } from './tariff.js';
 
@@ -45,14 +46,6 @@ const BUDGET = {
 
 /** The energy of one cycle of each appliance, as `APPLIANCES` states it. */
 const CYCLE_KWH = new Map(APPLIANCES.map((appliance) => [appliance.id, appliance.kwh]));
-
-/**
- * The roof's free allowance, in kWh per quarter-hour: 2 kW for fifteen minutes,
- * which is the wash's peak draw. A quarter-hour whose surplus covers this much
- * carries a wash or a dishwasher without buying anything, so it is the scale on
- * which the search's objective discounts a sunny slot (`planYearFor`).
- */
-const ROOF_FREE_KWH = 0.5;
 
 /**
  * The flexible loads a household's answers imply: which cycles, how many a year,
@@ -382,25 +375,11 @@ export function planYearFor({
   const plannedUsage = baseline.slice();
   let infeasibleDays = 0;
 
-  // What the search minimises once the roof is in play. A quarter-hour the roof
-  // fills is not bought from the grid, so it costs what the model says an
-  // exported kilowatt-hour is worth — nothing. The discount is the share of the
-  // wash's peak quarter-hour (0,5 kWh, 2 kW) that the surplus covers, so a
-  // summer noon is free, a winter noon with a trickle of sun is cheap, and a
-  // quarter-hour with no surplus keeps its price. The bill is then computed on
-  // the placements exactly (`importKwhPerSlot`), so this series only has to
-  // point the search at the right hours.
-  const roofed = (series) => {
-    let moved = false;
-    const out = series.map((price, i) => {
-      const free = roofKwh[i];
-      if (!(free > 0)) return price;
-      moved = true;
-      return price * Math.max(0, 1 - free / ROOF_FREE_KWH);
-    });
-    return moved ? out : series;
-  };
-  const search = objective === null ? roofed(prices.values) : roofed(objective);
+  // What the search minimises once the roof is in play: a quarter-hour the roof
+  // fills is not bought from the grid, so it costs nothing (`roofedPrices`).
+  // The bill is then computed on the placements exactly (`importKwhPerSlot`), so
+  // this series only has to point the search at the right hours.
+  const search = objective === null ? roofedPrices(prices.values, roofKwh) : roofedPrices(objective, roofKwh);
 
   for (let d = 0; d < days.length; d++) {
     const [start, end] = days[d];

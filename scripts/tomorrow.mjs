@@ -28,9 +28,10 @@ import { classCounts, parseCompassCsv } from '../src/lib/compass.js';
 import { dayClock } from '../src/lib/dayclock.js';
 import { dayTariffFor } from '../src/lib/daytariff.js';
 import { dailyLoads, dayTypeOf, forecastForDate } from '../src/lib/forecast.js';
+import { describeRoofDay, dayRoofFor, modelSurplusDay, withRoofBill } from '../src/lib/roofday.js';
 import { backtest as priceBacktest, fitPriceModel, forecastPriceDay } from '../src/lib/priceforecast.js';
 import { kwh, money, num } from '../src/lib/format.js';
-import { DEFAULT_ANSWERS, profileFor, profileYear } from '../src/lib/profile.js';
+import { DEFAULT_ANSWERS, profileFor, profileYear, pvProductionFor } from '../src/lib/profile.js';
 import { APPLIANCES, NAIVE_TIMES, connectionKw, planDay, planFixed } from '../src/lib/schedule.js';
 import { parsePriceCsv } from '../src/lib/series.js';
 import { resolveTariffs, tariffName } from '../src/lib/tariff.js';
@@ -56,14 +57,16 @@ const MONTHS = [
 ];
 
 function parseArgs(argv) {
-  const args = { date: tomorrowKey(), tariff: null };
+  const args = { date: tomorrowKey(), tariff: null, pv: 0 };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     if (flag === '--date') args.date = argv[++i];
     else if (flag === '--tariff') args.tariff = argv[++i];
+    else if (flag === '--pv') args.pv = Number(argv[++i]);
     else throw new Error(`unknown argument: ${flag}`);
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(args.date)) throw new Error('--date must be YYYY-MM-DD');
+  if (!(args.pv >= 0 && args.pv <= 30)) throw new Error('--pv must be 0 to 30 kWp');
   return args;
 }
 
@@ -106,7 +109,7 @@ async function forecastDay(date, prices) {
 }
 
 async function main() {
-  const { date, tariff } = parseArgs(process.argv.slice(2));
+  const { date, tariff, pv } = parseArgs(process.argv.slice(2));
   console.log(`asking PSE for ${date}\n  price   ${tomorrowUrl(date)}\n  compass ${compassUrl(date)}`);
 
   // Read before the requests: the forecast path needs the bundled price year to
@@ -183,8 +186,9 @@ async function main() {
   // the tariff named here is the one the card would name.
   const terms = resolveTariffs(tariffs).terms;
   const timeline = profileYear();
+  const answers = { ...DEFAULT_ANSWERS, pvKwp: pv };
   const audit = auditFor({
-    answers: DEFAULT_ANSWERS,
+    answers,
     data: tariffs,
     operatorId: 'tauron',
     currentGroup: 'G11',
@@ -204,12 +208,28 @@ async function main() {
     return;
   }
 
+  // The household's roof, on the model's own surplus for this month and day type
+  // — the same series the year plan spends, so the card and the year agree.
+  const house = profileFor({ ...answers, appliances: [], car: 'none' }, timeline);
+  const month = Number(date.slice(5, 7));
+  const free = calendarAt(utcFromLocal(date) + 12 * 3_600_000).free === 1;
+  const roof =
+    pv > 0
+      ? dayRoofFor({
+          productionKwh: pvProductionFor({ date, clock, pvKwp: pv }),
+          surplusKwh: clock.sample(
+            modelSurplusDay({ surplus: house.pvSurplusKwh, calendar: calendarFor(timeline), month, free }),
+          ),
+        })
+      : null;
+
   const priced = dayTariffFor({
     option,
     terms,
     day: { startUtc: day.startUtc, prices: day.prices },
     compass: classes,
     clock,
+    roof,
   });
 
   console.log(`\n  ${tariffName(option)}${tariff === null ? ' (najtańsza w raporcie roku)' : ''}`);
@@ -220,15 +240,15 @@ async function main() {
     console.log(`  kompas ${counts.map((entry) => `${entry.id} ${(entry.share * 100).toFixed(0)}%`).join(' ')}`);
   }
   if (priced.window !== null) console.log(`  ${priced.window.text}`);
+  const roofLine = describeRoofDay(roof, clock);
+  if (roofLine !== null) console.log(`  ${roofLine.text}`);
 
   // The plan as the card builds it: the household's usual times against the
   // search, on the forecast background of this day and under its own fuse.
-  const answers = audit.answers;
-  const [year, month, dayOfMonth] = date.split('-').map(Number);
-  const weekday = new Date(Date.UTC(year, month - 1, dayOfMonth)).getUTCDay();
-  const background = profileFor({ ...answers, appliances: [], car: 'none' }, timeline);
-  const forecast = forecastForDate(dailyLoads(background.kwhPerSlot, calendarFor(timeline)), {
-    month,
+  const [year, monthOfDay, dayOfMonth] = date.split('-').map(Number);
+  const weekday = new Date(Date.UTC(year, monthOfDay - 1, dayOfMonth)).getUTCDay();
+  const forecast = forecastForDate(dailyLoads(house.kwhPerSlot, calendarFor(timeline)), {
+    month: monthOfDay,
     day: dayOfMonth,
     type: dayTypeOf(weekday, weekday === 0 || weekday === 6),
   });
@@ -240,12 +260,15 @@ async function main() {
   }
 
   const fuseKw = connectionKw(answers);
-  const naive = planFixed(priced.prices, NAIVE_TIMES, appliances, { baseline, clock });
-  const searched = planDay(priced.prices, appliances, { fuseKw, baseline, clock });
+  const surplusKwh = roof !== null && roof.spareKwh > 0 ? roof.surplusKwh : null;
+  const billed = (arm) =>
+    surplusKwh === null ? arm : withRoofBill(arm, { appliances, prices: priced.tariffPrices, surplusKwh });
+  const naive = billed(planFixed(priced.prices, NAIVE_TIMES, appliances, { baseline, clock }));
+  const searched = billed(planDay(priced.prices, appliances, { fuseKw, baseline, clock }));
   const planned = priced.flat && naive.peakKw <= fuseKw + 1e-9 ? naive : searched;
 
   console.log(
-    `\n  ${WEEKDAYS[weekday]} ${dayOfMonth} ${MONTHS[month - 1]}: przyłącze ${num(fuseKw)} kW, ` +
+    `\n  ${WEEKDAYS[weekday]} ${dayOfMonth} ${MONTHS[monthOfDay - 1]}: przyłącze ${num(fuseKw)} kW, ` +
       `tło domu ${kwh(clock.sample(forecast.kwhPerSlot).reduce((sum, value) => sum + value, 0))}`,
   );
   for (const placement of planned.placements) {

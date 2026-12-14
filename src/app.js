@@ -11,8 +11,9 @@ import { parseLoadCsv } from './lib/load.js';
 import { FULL_YEAR_DAYS, MeterError, parseMeterCsv } from './lib/meter.js';
 import { afterPlanFor, backgroundYear, describePlanYear, planYearForOptions } from './lib/plan-year.js';
 import { backtest as priceBacktest, fitPriceModel, forecastPriceDay } from './lib/priceforecast.js';
-import { DEFAULT_ANSWERS, QUESTIONS, describeHousehold, profileYear } from './lib/profile.js';
+import { DEFAULT_ANSWERS, QUESTIONS, describeHousehold, profileYear, pvProductionFor } from './lib/profile.js';
 import { SLOT_HOURS, priceStats } from './lib/prices.js';
+import { dayRoofFor, describeRoofDay, modelSurplusDay, withRoofBill } from './lib/roofday.js';
 import { scaleFor } from './lib/scale.js';
 import { APPLIANCES, NAIVE_TIMES, connectionKw, planDay as solveDayPlan, planFixed } from './lib/schedule.js';
 import { parsePriceCsv } from './lib/series.js';
@@ -821,18 +822,21 @@ function dayPrices() {
   const day = state.day;
   const offer = dayOffer();
   state.dayOfferId = offer === null ? null : offer.id;
-  const key = `${day.kind}|${day.date}|${offer === null ? 'none' : offer.id}`;
+  const roof = roofForDay();
+  const key = `${day.kind}|${day.date}|${offer === null ? 'none' : offer.id}|${roof === null ? '0' : roof.spareKwh.toFixed(4)}`;
   if (state.objective !== null && state.objective.key === key) return state.objective.value;
 
   const value =
     offer === null
       ? {
           prices: day.prices,
+          tariffPrices: day.prices,
           zones: [],
           min: Math.min(...day.prices),
           max: Math.max(...day.prices),
           flat: false,
           onExchange: true,
+          roof: false,
           label: 'Cena giełdowa',
           name: '',
           basis: 'tylko cena giełdowa, bez sieci',
@@ -844,6 +848,7 @@ function dayPrices() {
           day,
           compass: day.compass ?? null,
           clock: state.clock,
+          roof,
         });
 
   state.objective = { key, value };
@@ -886,6 +891,15 @@ function renderDayHeader() {
   window.hidden = priced.window === null;
   window.textContent = priced.window === null ? '' : priced.window.text;
   window.dataset.tone = priced.window === null ? '' : priced.window.tone;
+
+  // What the roof gives, and when: the one fact a prosumer's plan follows, and
+  // the caption the chart's dip to zero needs. A household without panels has no
+  // line at all, so the card is no taller for it.
+  const roofCopy = describeRoofDay(roofForDay(), state.clock);
+  const roofLine = /** @type {HTMLElement} */ (el('day-roof'));
+  roofLine.hidden = roofCopy === null;
+  roofLine.textContent = roofCopy === null ? '' : roofCopy.text;
+  roofLine.dataset.tone = roofCopy === null ? '' : roofCopy.tone;
 
   // What the curve is made of sits beside where it came from, because the stats
   // below print one all-in price and the window above prints the network alone.
@@ -1049,6 +1063,10 @@ function renderDayStats() {
   const co2 = state.day.carbon;
   const n = state.prices.length;
   const hour = state.clock.label;
+  // With a roof the curve is the tariff minus what the panels cover, so the
+  // cheapest quarter-hour can be free — and a ratio against zero is not a
+  // number. The label says which curve the figures belong to.
+  const roofed = state.dayPrices?.roof === true;
 
   // The unit is set smaller than the figure: "1 840 zł/MWh" is the widest stat
   // on the card, and at phone width it otherwise breaks after the number.
@@ -1062,10 +1080,12 @@ function renderDayStats() {
       : `<div class="stat"><span class="stat-label">CO₂ z sieci</span><strong>${Math.round(Math.min(...co2))}–${Math.round(Math.max(...co2))}</strong><span class="stat-note">g/kWh, najczyściej o&nbsp;${hour(co2.indexOf(Math.min(...co2)))}</span></div>`;
 
   return `
-    <div class="stat"><span class="stat-label">Najtaniej</span>${price(s.min)}<span class="stat-note">o ${hour(s.minSlot)}</span></div>
+    <div class="stat"><span class="stat-label">Najtaniej${roofed ? ' z dachem' : ''}</span>${price(s.min)}<span class="stat-note">o ${hour(s.minSlot)}</span></div>
     <div class="stat"><span class="stat-label">Najdrożej</span>${price(s.max)}<span class="stat-note">o ${hour(s.maxSlot)}</span></div>
-    <div class="stat"><span class="stat-label">Średnio</span>${price(s.mean)}<span class="stat-note">z ${n} kwadransów</span></div>
-    <div class="stat stat-accent"><span class="stat-label">Szczyt / dołek</span><strong>${num(Number((s.max / s.min).toFixed(1)))}×</strong><span class="stat-note">${zlPerMwh(s.min)} → ${zlPerMwh(s.max)}</span></div>
+    <div class="stat"><span class="stat-label">Średnio</span>${price(s.mean)}<span class="stat-note">z ${n} kwadransów${roofed ? ', z dachem' : ''}</span></div>
+    <div class="stat stat-accent"><span class="stat-label">Szczyt / dołek</span><strong>${
+      s.min > 0 ? `${num(Number((s.max / s.min).toFixed(1)))}×` : '—'
+    }</strong><span class="stat-note">${s.min > 0 ? `${zlPerMwh(s.min)} → ${zlPerMwh(s.max)}` : 'dach zbija cenę do zera'}</span></div>
     ${carbonStat}
   `;
 }
@@ -1248,8 +1268,41 @@ function backgroundForDay() {
     dayForecast,
     score: null,
     baselineKw: kwhPerSlot.map((value) => value / SLOT_HOURS),
+    roof: roofOf(background),
   };
   return state.background;
+}
+
+/**
+ * The roof the day card plans on: the model's spare energy for the plan's month
+ * and day type, or nothing at all.
+ *
+ * The surplus is the same series the year plan spends — `backgroundYear`'s
+ * `surplus`, which is production less the background's own draw — read at the
+ * plan's month and day type, because that is the resolution the model has. A
+ * metered household has none: an export is energy already imported, and
+ * `backgroundYear` says the same thing with an empty surplus.
+ *
+ * @param {ReturnType<typeof backgroundYear>} background
+ * @returns {import('./lib/roofday.js').DayRoof|null}
+ */
+function roofOf(background) {
+  const pvKwp = state.answers.pvKwp ?? 0;
+  if (!(pvKwp > 0) || background.source !== 'model') return null;
+
+  const date = state.day.date;
+  const month = Number(date.slice(5, 7));
+  const free = calendarAt(utcFromLocal(date) + 12 * 3_600_000).free === 1;
+  const shape = modelSurplusDay({ surplus: background.surplus, calendar: calendarFor(state.timeline), month, free });
+  return dayRoofFor({
+    productionKwh: pvProductionFor({ date, clock: state.clock, pvKwp }),
+    surplusKwh: state.clock.sample(shape),
+  });
+}
+
+/** The roof of the day on the card, once `backgroundForDay` has built it. */
+function roofForDay() {
+  return backgroundForDay().roof;
 }
 
 /**
@@ -1382,9 +1435,17 @@ function renderPlan() {
   // the year's mean day, on the day's own clock. `renderForecast` prints it and
   // the error behind it. Its `hours` are the household's own, when a meter said
   // them, so the arm the card measures against is that household's day.
-  const { baselineKw, background } = backgroundForDay();
+  const { baselineKw, background, roof } = backgroundForDay();
   const baseline = baselineKw;
-  const naive = planFixed(prices, background.hours ?? NAIVE_TIMES, appliances, { baseline, carbon: carbonDay, clock });
+  // The roof's spare energy, and the tariff's own price the cycles are billed on:
+  // `state.prices` is that price minus what the panels cover, which is what the
+  // search minimises, and the money is computed on the placements instead
+  // (`withRoofBill`), so two cycles in one sunny quarter-hour share the surplus.
+  const surplusKwh = roof !== null && roof.spareKwh > 0 ? roof.surplusKwh : null;
+  const tariffPrices = state.dayPrices?.tariffPrices ?? prices;
+  const roofed = (arm) =>
+    surplusKwh === null ? arm : withRoofBill(arm, { appliances, prices: tariffPrices, surplusKwh });
+  const naive = roofed(planFixed(prices, background.hours ?? NAIVE_TIMES, appliances, { baseline, carbon: carbonDay, clock }));
 
   el('empty').hidden = appliances.length > 0;
   if (appliances.length === 0) {
@@ -1415,14 +1476,20 @@ function renderPlan() {
   // A tariff with one price all day gives the search nothing to win, and its
   // cheapest start would be an arbitrary slot dressed up as advice. The
   // household's own times stay unless the connection is what has to give, which
-  // the plan still has to find.
+  // the plan still has to find. A roof is never flat: it breaks the tie.
   const flat = state.dayPrices?.flat === true;
-  const planned = flat && naive.peakKw <= fuseKw + 1e-9 ? naive : searched;
+  const planned = roofed(flat && naive.peakKw <= fuseKw + 1e-9 ? naive : searched);
   state.lastNaive = naive;
   state.lastPlanned = planned;
 
   renderChart(naive, planned, appliances);
-  el('carbon-note').textContent = trade === null ? dayCopy().carbonNote ?? '' : describeTradeoff(trade, clock.label);
+  el('carbon-note').textContent =
+    trade === null
+      ? dayCopy().carbonNote ?? ''
+      : describeTradeoff(
+          { ...trade, plan: roofed(trade.plan), cheapest: roofed(trade.cheapest), cleanest: roofed(trade.cleanest) },
+          clock.label,
+        );
 
   const why = audit.answers.car !== 'none' ? 'auto elektryczne wymaga 11 kW' : audit.answers.building === 'house' ? 'dom, 3×16 A' : 'mieszkanie, 1×25 A';
   el('fuse').textContent =
@@ -1473,13 +1540,14 @@ function renderPlan() {
   const reasons = explainDayPlan({
     naive,
     planned,
-    prices,
+    prices: tariffPrices,
     appliances,
     fuseKw,
     baseline,
     carbon: carbonDay,
     carbonPrice: trade === null ? 0 : trade.carbonPrice,
     clock,
+    surplusKwh,
   });
   el('why').innerHTML = reasons.rows
     .map((row) => {
@@ -1530,6 +1598,10 @@ function renderPlan() {
         state.dayPrices?.onExchange === true
           ? 'Liczby to energia czynna w cenie giełdowej, więc pokazują sam efekt przesunięcia; sieć, opłaty stałe i VAT są w raporcie roku.'
           : 'Liczby to cena tej taryfy w każdej godzinie — energia, sieć i opłaty zmienne, netto — więc pokazują, co przesunięcie zmienia w rachunku; opłaty stałe, mocowa i VAT są w raporcie roku.'
+      }${
+        planned.roofKwh === undefined || planned.roofKwh <= 0.005
+          ? ''
+          : ` Dach pokrywa ${kwh(planned.roofKwh)} z ${kwh(planned.kwh)} cykli, a resztę kupujesz w cenie tej godziny.`
       }${
         savedKg === null ? '' : ' Emisja to szacunek z miksem wytwórczym tej doby, nie marginalna elektrownia.'
       }
@@ -1861,10 +1933,14 @@ function renderChart(naive, planned, appliances) {
   );
 
   const curve = state.dayPrices?.label ?? 'Cena energii';
+  // A curve that dips to zero needs a caption: the dip is the roof, not a
+  // tariff, and the aria-label is what a reader who cannot see it is told.
+  const roofNote =
+    state.dayPrices?.roof === true ? '; kwadranse, w których dach pokrywa cały cykl, liczą się jak zero' : '';
   const label =
     carbonSeries === null
-      ? `${curve} co kwadrans, ${state.day.date}`
-      : `${curve} i emisja CO₂ co kwadrans, ${state.day.date}: cena na lewej osi, emisja na prawej`;
+      ? `${curve} co kwadrans, ${state.day.date}${roofNote}`
+      : `${curve} i emisja CO₂ co kwadrans, ${state.day.date}: cena na lewej osi, emisja na prawej${roofNote}`;
 
   el('chart').innerHTML = `
     <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${label}">

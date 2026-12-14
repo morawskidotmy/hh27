@@ -456,6 +456,72 @@ function solarHourWeight(month, hour) {
 }
 
 /**
+ * The sum of `solarHourWeight` over every quarter-hour of a year, which is what
+ * turns a slot's weight into kilowatt-hours: the model's own year divides by it
+ * once (`perSolarWeight` in `buildProfile`), and a single day needs the same
+ * divisor without the 35 040 slots in front of it.
+ *
+ * The two clock-change days cancel out — March loses four slots and October
+ * gains four, and both are in the night, where the weight is zero — so a year of
+ * weights is 365 days of them.
+ *
+ * @returns {number}
+ */
+let solarWeightOfYear = 0;
+function solarYearWeight() {
+  if (solarWeightOfYear === 0) {
+    for (let month = 1; month <= 12; month++) {
+      const days = new Date(Date.UTC(2025, month, 0)).getUTCDate();
+      let day = 0;
+      for (let hour = 0; hour < 24; hour++) day += solarHourWeight(month, hour);
+      solarWeightOfYear += days * 4 * day;
+    }
+  }
+  return solarWeightOfYear;
+}
+
+/**
+ * What the roof produces on one local day, in kWh per quarter-hour.
+ *
+ * The year model gives every quarter-hour of a month the same relative weight,
+ * so a day of that month is the month's share of the annual yield shaped by the
+ * same clear-sky bell: a slot is its hour's weight times `pvKwp × 1000 kWh`
+ * divided by the year's weight. Summed over a year this is exactly
+ * `pvKwp × 1000 kWh`, which `test/roofday.test.js` checks, so the day card and
+ * the year plan cannot disagree about how much a roof makes.
+ *
+ * The day's own clock decides the slots, so a clock-change day has 92 or 100
+ * quarter-hours and the repeated hour carries half of each slot's energy: an
+ * hour of sun makes an hour of kilowatt-hours however many slots the clock
+ * gives it.
+ *
+ * @param {object} input
+ * @param {string} input.date   the local day, "YYYY-MM-DD"
+ * @param {import('./dayclock.js').DayClock} input.clock the day's own clock
+ * @param {number} input.pvKwp  installed peak power
+ * @returns {number[]} kWh per slot
+ */
+export function pvProductionFor({ date, clock, pvKwp }) {
+  const slots = clock.slots;
+  if (!(pvKwp > 0)) return new Array(slots).fill(0);
+  const month = Number(date.slice(5, 7));
+  if (!(month >= 1 && month <= 12)) throw new Error(`not a local date: ${date}`);
+
+  // How many slots the day's clock gives each hour: four on a normal day, eight
+  // in the hour that happens twice, none in the one that does not happen.
+  const hours = new Array(slots);
+  const count = new Map();
+  for (let i = 0; i < slots; i++) {
+    const hour = Number(clock.label(i).slice(0, 2));
+    hours[i] = hour;
+    count.set(hour, (count.get(hour) ?? 0) + 1);
+  }
+
+  const perWeight = (pvKwp * BUDGET.pvYieldPerKwp) / solarYearWeight();
+  return hours.map((hour) => (solarHourWeight(month, hour) * perWeight * 4) / count.get(hour));
+}
+
+/**
  * A year of quarter-hours for one household.
  *
  * @param {Partial<Answers>} input

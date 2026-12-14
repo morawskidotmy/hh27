@@ -209,6 +209,24 @@ main {
   color: var(--green);
 }
 
+/* The roof's line sits under the network's: one fact each, and the two are
+   different questions — when the grid is dear, and when the panels pay. */
+.day-roof {
+  margin: 8px 0 0;
+  padding: 7px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  background: rgba(52, 211, 153, 0.07);
+  font-size: 0.92rem;
+  color: var(--green);
+}
+
+.day-roof[data-tone='muted'] {
+  border-color: rgba(36, 48, 82, 0.9);
+  background: rgba(11, 16, 32, 0.55);
+  color: var(--muted);
+}
+
 .day-source {
   margin: 10px 0 14px;
 }

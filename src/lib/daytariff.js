@@ -27,6 +27,7 @@
  * falls back to the exchange price and says so rather than inventing a class.
  */
 
+import { roofedPrices } from './roofday.js';
 import { marginalPricesFor, tariffName, zonesFor } from './tariff.js';
 
 const SLOT_MINUTES = 15;
@@ -42,11 +43,14 @@ const FLAT_PLN_PER_MWH = 0.01;
 /**
  * @typedef {object} DayTariff
  * @property {number[]} prices   PLN/MWh per slot, the series the plan minimises
+ * @property {number[]} tariffPrices  the same series before the roof's discount,
+ *   which is what the cycles are actually billed on
  * @property {string[]} zones    the tariff's zone id per slot
  * @property {number} min
  * @property {number} max
  * @property {boolean} flat      one price all day, so nothing can be shifted for money
  * @property {boolean} onExchange  true when a compass tariff had no classes and the plan fell back
+ * @property {boolean} roof      the day's prices are the tariff's minus the roof
  * @property {string} label      what the curve is, for the chart's description
  * @property {string} name       the offer, as the tariff prints it
  * @property {string} basis      what the curve is made of, for the card's caption
@@ -179,24 +183,39 @@ function describeWindow({ option, priced, compass, clock }) {
 
 /**
  * What the curve the card draws is made of, in the reader's terms: the energy
- * price of the hour, the network charge of the same hour, and the levies.
+ * price of the hour, the network charge of the same hour, and the levies. With a
+ * roof the curve is that price minus what the panels cover, and the caption has
+ * to say so or the dip to zero looks like a tariff the household does not have.
  *
  * @param {object} input
  * @param {import('./tariff.js').TariffOption} input.option
- * @param {boolean} input.flat
+ * @param {boolean} input.flat      the tariff's own price, before the roof
  * @param {boolean} input.onExchange
+ * @param {boolean} input.roof
  * @returns {string}
  */
-function basisFor({ option, flat, onExchange }) {
-  if (onExchange) return 'tylko cena giełdowa, bez sieci';
-  if (flat) return 'jedna cena z siecią i opłatami';
-  if (option.indexEnergy !== undefined) return 'cena giełdowa + sieć i opłaty';
-  return 'ceny stref taryfy + sieć i opłaty';
+function basisFor({ option, flat, onExchange, roof }) {
+  const base = onExchange
+    ? 'tylko cena giełdowa, bez sieci'
+    : flat
+      ? 'jedna cena z siecią i opłatami'
+      : option.indexEnergy !== undefined
+        ? 'cena giełdowa + sieć i opłaty'
+        : 'ceny stref taryfy + sieć i opłaty';
+  return roof ? `${base}, po odjęciu dachu` : base;
 }
 
 /**
  * Everything the day card needs to plan on a tariff: the series, its zones, the
  * offer it is, and the one line that says where its network charges more today.
+ *
+ * `roof` is the day's spare energy (`src/lib/roofday.js`), and it turns the
+ * tariff's price into the price of a flexible kilowatt-hour: a quarter-hour the
+ * panels fill is not bought, so the plan sees it as free and the card can say
+ * when the wash is worth running. `tariffPrices` keeps the tariff's own series,
+ * because the roof discounts the search's objective and not the bill — the money
+ * is computed on the placements (`withRoofBill`), where two cycles in one sunny
+ * quarter-hour share the surplus instead of both spending it.
  *
  * @param {object} input
  * @param {import('./tariff.js').TariffOption} input.option
@@ -204,9 +223,10 @@ function basisFor({ option, flat, onExchange }) {
  * @param {{startUtc: number, prices: number[]}} input.day
  * @param {number[]|null} [input.compass]
  * @param {import('./dayclock.js').DayClock|null} [input.clock]
+ * @param {import('./roofday.js').DayRoof|null} [input.roof]
  * @returns {DayTariff}
  */
-export function dayTariffFor({ option, terms, day, compass = null, clock = null }) {
+export function dayTariffFor({ option, terms, day, compass = null, clock = null, roof = null }) {
   // Without the classes a compass tariff has no network charge at all, so the
   // honest fallback is the exchange price the old card used — not a guessed
   // class, and not an exception the page would have to translate.
@@ -215,12 +235,18 @@ export function dayTariffFor({ option, terms, day, compass = null, clock = null 
     ? { prices: day.prices.slice(), zones: [], ...summarise(day.prices) }
     : dayTariffPrices({ option, terms, day, compass });
 
+  const spare = roof !== null && roof.spareKwh > 0 ? roofedPrices(priced.prices, roof.surplusKwh) : null;
+  const effective = spare === null ? priced : { ...priced, prices: spare, ...summarise(spare) };
+  const name = tariffName(option);
+
   return {
-    ...priced,
+    ...effective,
+    tariffPrices: priced.prices,
     onExchange,
-    label: onExchange ? 'Cena giełdowa' : `Cena na ${tariffName(option)}`,
-    name: tariffName(option),
-    basis: basisFor({ option, flat: priced.flat, onExchange }),
-    window: describeWindow({ option, priced, compass, clock }),
+    roof: spare !== null,
+    label: spare === null ? (onExchange ? 'Cena giełdowa' : `Cena na ${name}`) : `Cena z dachem (${name})`,
+    name,
+    basis: basisFor({ option, flat: priced.flat, onExchange, roof: spare !== null }),
+    window: describeWindow({ option, priced: effective, compass, clock }),
   };
 }

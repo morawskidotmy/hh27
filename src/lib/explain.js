@@ -28,7 +28,7 @@
  * the row says so: *the slider moved it, and this is what it bought.*
  */
 
-import { carbon, money, num, zlPerMwh } from './format.js';
+import { carbon, kwh, money, num, zlPerMwh } from './format.js';
 import { SLOT_HOURS, SLOT_MINUTES, slotLabel } from './prices.js';
 import { loadsFor } from './schedule.js';
 
@@ -39,9 +39,12 @@ import { loadsFor } from './schedule.js';
  * @property {number} startSlot       where the plan puts the cycle
  * @property {number} usualSlot       where the household runs it without a plan
  * @property {number} slots           length of the cycle
- * @property {number} cost            PLN for the cycle at `startSlot`
- * @property {number} usualCost       PLN for the cycle at `usualSlot`
+ * @property {number} kwh             energy of one cycle
+ * @property {number} cost            PLN for the cycle at `startSlot`, after the roof
+ * @property {number} usualCost       PLN for the cycle at `usualSlot`, after the roof
  * @property {number} saving          PLN, `usualCost - cost`
+ * @property {number} roofKwh         kWh of the cycle at `startSlot` the roof covers
+ * @property {number} carbonPrice     zł per kg the search was willing to pay
  * @property {number} price           PLN/MWh in `startSlot`
  * @property {number} usualPrice      PLN/MWh in `usualSlot`
  * @property {number|null} carbonKg   kg CO2eq of the cycle at `startSlot`
@@ -63,6 +66,13 @@ import { loadsFor } from './schedule.js';
  * `carbonPrice` must be the pair the plan was solved with; without them the row
  * compares money alone.
  *
+ * `surplusKwh` is the roof's spare energy per slot (`src/lib/roofday.js`), and
+ * `prices` is then the tariff's own series, not the discounted one the search
+ * minimised: every start is priced by the same rule the bill uses — the roof
+ * covers what the cycles drawing in that quarter-hour take, shared in proportion
+ * — so a row's cost is its share of what the plan pays, and the rows still add
+ * up to the saving above them.
+ *
  * @param {object} input
  * @param {ReturnType<import('./schedule.js').planFixed>} input.naive
  * @param {ReturnType<import('./schedule.js').planDay>} input.planned
@@ -74,6 +84,7 @@ import { loadsFor } from './schedule.js';
  * @param {number} [input.carbonPrice]         zł per kg CO2eq, the shadow price
  * @param {number} [input.slotMinutes]
  * @param {import('./dayclock.js').DayClock|null} [input.clock] the day's own wall clock
+ * @param {ArrayLike<number>|null} [input.surplusKwh] kWh per slot the roof gives
  * @returns {{rows: WhyRow[], fuseKw: number}}
  */
 export function explainDayPlan({
@@ -87,6 +98,7 @@ export function explainDayPlan({
   carbonPrice = 0,
   slotMinutes = SLOT_MINUTES,
   clock = null,
+  surplusKwh = null,
 }) {
   const n = prices.length;
   if (baseline !== null && baseline.length !== n) {
@@ -94,6 +106,9 @@ export function explainDayPlan({
   }
   if (intensity !== null && intensity.length !== n) {
     throw new Error(`${intensity.length} carbon values for ${n} slots`);
+  }
+  if (surplusKwh !== null && surplusKwh.length !== n) {
+    throw new Error(`${surplusKwh.length} surplus values for ${n} slots`);
   }
 
   const loads = new Map(loadsFor(appliances, slotMinutes, clock).map((load) => [load.id, load]));
@@ -108,14 +123,21 @@ export function explainDayPlan({
 
     // The rest of the house, exactly as the search saw it: the background plus
     // every other load where the plan put it. This placement is left out, which
-    // is what lets the row ask where else it could have gone.
+    // is what lets the row ask where else it could have gone. `otherKwh` is the
+    // same thing in kilowatt-hours, because the roof's surplus is shared between
+    // whatever draws in a quarter-hour.
     const usage = new Float64Array(n);
     if (baseline !== null) for (let i = 0; i < n; i++) usage[i] = baseline[i];
+    const otherKwh = new Float64Array(n);
     for (const other of planned.placements) {
       if (other.id === placement.id) continue;
       const shape = /** @type {{shape: number[]}} */ (loads.get(other.id)).shape;
       addAt(usage, shape, other.startSlot);
+      for (let j = 0; j < shape.length; j++) otherKwh[(other.startSlot + j) % n] += shape[j] * SLOT_HOURS;
     }
+
+    let cycleKwh = 0;
+    for (const power of load.shape) cycleKwh += power * SLOT_HOURS;
 
     const chosenKg = placement.carbonKg ?? 0;
     const chosenScore = placement.cost + carbonPrice * chosenKg;
@@ -131,22 +153,34 @@ export function explainDayPlan({
     let blocked = null;
     /** @type {{slot: number, cost: number, carbonKg: number|null, score: number}|null} */
     let bestFree = null;
+    let chosenRoof = 0;
 
     for (let offset = 0; offset + slots <= span; offset++) {
       const start = load.cyclic ? (load.first + offset) % n : load.first + offset;
       let cost = 0;
       let grams = 0;
+      let roofKwh = 0;
       for (let j = 0; j < slots; j++) {
         const index = (start + j) % n;
         const energy = load.shape[j] * SLOT_HOURS;
-        cost += energy * (prices[index] / 1000);
+        // The roof covers what the cycles drawing here take, up to the surplus,
+        // and this cycle pays for its share of the rest — the same rule as the
+        // bill (`billRoofed`), so the rows add up to it.
+        const draw = otherKwh[index] + energy;
+        const covered = surplusKwh === null || draw <= 0 ? 0 : Math.min(Math.max(0, surplusKwh[index]), draw);
+        const bought = energy - (draw > 0 ? (energy / draw) * covered : 0);
+        roofKwh += energy - bought;
+        cost += bought * (prices[index] / 1000);
         if (intensity !== null) grams += energy * intensity[index];
       }
       const carbonKg = intensity === null ? null : grams / 1000;
       const score = cost + carbonPrice * (carbonKg ?? 0);
 
       if (bestFree === null || score < bestFree.score) bestFree = { slot: start, cost, carbonKg, score };
-      if (start === placement.startSlot) continue;
+      if (start === placement.startSlot) {
+        chosenRoof = roofKwh;
+        continue;
+      }
       if (!fitsAt(usage, load.shape, start, fuseKw)) continue;
       if (score < nextScore) {
         nextScore = score;
@@ -156,8 +190,16 @@ export function explainDayPlan({
 
     // The window's cheapest start, when the connection is what keeps the cycle
     // out of it. The appliances standing there are named, because "the fuse" is
-    // an abstraction and the car charging at 06:00 is not.
-    if (bestFree !== null && bestFree.slot !== placement.startSlot && bestFree.score < chosenScore - 1e-9) {
+    // an abstraction and the car charging at 06:00 is not. A start that fits is
+    // not the fuse's doing, even when the plan did not take it: the search
+    // minimises the whole day, so one cycle can stand somewhere dearer because
+    // another gains more — which the `next` branch describes.
+    if (
+      bestFree !== null &&
+      bestFree.slot !== placement.startSlot &&
+      bestFree.score < chosenScore - 1e-9 &&
+      !fitsAt(usage, load.shape, bestFree.slot, fuseKw)
+    ) {
       const standing = new Set(Array.from({ length: slots }, (_, j) => (bestFree.slot + j) % n));
       const by = planned.placements
         .filter((other) => {
@@ -184,9 +226,12 @@ export function explainDayPlan({
       startSlot: placement.startSlot,
       usualSlot: before.startSlot,
       slots,
+      kwh: cycleKwh,
       cost: placement.cost,
       usualCost: before.cost,
       saving: before.cost - placement.cost,
+      roofKwh: chosenRoof,
+      carbonPrice,
       price: prices[placement.startSlot],
       usualPrice: prices[before.startSlot],
       carbonKg: placement.carbonKg,
@@ -220,12 +265,24 @@ export function describeRow(row, label = slotLabel) {
     return `O ${start} plan nie ma nic do zmiany: to zwykła godzina i zarazem najtańsza, która mieści się pod przyłączem.`;
   }
 
-  const price = `Cena ${zlPerMwh(row.price)} o ${start} zamiast ${zlPerMwh(row.usualPrice)} o ${usual}`;
-  const cost =
-    row.carbonKg === null || row.usualCarbonKg === null
-      ? `cykl kosztuje ${money(row.cost)} zamiast ${money(row.usualCost)}`
-      : `cykl kosztuje ${money(row.cost)} zamiast ${money(row.usualCost)} i emituje ${carbon(row.carbonKg)} zamiast ${carbon(row.usualCarbonKg)}`;
-  const parts = [`${price}; ${cost}.`];
+  const parts = [];
+  if (row.roofKwh > 0.005) {
+    // The roof is why this hour is cheap, so it is what the row names: a price
+    // of zero on the chart is not a tariff, and the coverage is the number a
+    // reader can check against their own roof.
+    const covered =
+      row.roofKwh >= row.kwh - 0.005 ? `cały cykl (${kwh(row.kwh)})` : `${kwh(row.roofKwh)} z ${kwh(row.kwh)}`;
+    parts.push(
+      `Dach pokrywa ${covered} o ${start}, więc cykl kosztuje ${money(row.cost)} zamiast ${money(row.usualCost)} o ${usual}.`,
+    );
+  } else {
+    const price = `Cena ${zlPerMwh(row.price)} o ${start} zamiast ${zlPerMwh(row.usualPrice)} o ${usual}`;
+    const cost =
+      row.carbonKg === null || row.usualCarbonKg === null
+        ? `cykl kosztuje ${money(row.cost)} zamiast ${money(row.usualCost)}`
+        : `cykl kosztuje ${money(row.cost)} zamiast ${money(row.usualCost)} i emituje ${carbon(row.carbonKg)} zamiast ${carbon(row.usualCarbonKg)}`;
+    parts.push(`${price}; ${cost}.`);
+  }
 
   if (row.blocked !== null) {
     const at = label(row.blocked.slot);
@@ -246,13 +303,23 @@ export function describeRow(row, label = slotLabel) {
     }
   } else if (row.next !== null) {
     const at = label(row.next.slot);
-    if (row.next.cost < row.cost - 0.005) {
+    const grams = (row.next.carbonKg ?? 0) - (row.carbonKg ?? 0);
+    if (row.next.cost < row.cost - 0.005 && row.carbonPrice > 0 && grams > 0.005) {
       // The shadow price moved the cycle: the alternative is cheaper in złoty and
       // dirtier, and the slider is the reason the plan did not take it.
-      const grams = (row.next.carbonKg ?? 0) - (row.carbonKg ?? 0);
       parts.push(
         `Suwak przesunął ten cykl z ${at}: tam kosztowałby ${money(row.next.cost)} zamiast ${money(row.cost)}, ` +
           `ale wyemitowałby ${carbon(grams)} więcej.`,
+      );
+    } else if (row.next.cost < row.cost - 0.005) {
+      // The alternative is cheaper and the slider is not paying for grams, so the
+      // reason is the joint optimum: the search minimises the whole day, and the
+      // fuse and a roof's surplus are shared, so one cycle can stand dearer when
+      // another gains more. The roof makes this visible often enough to be worth
+      // a sentence: a quarter-hour of sun is one wash, not two.
+      parts.push(
+        `O ${at} ten cykl sam kosztowałby ${money(row.next.cost)} zamiast ${money(row.cost)} — ale plan ` +
+          'przesuwa wszystkie cykle razem, więc jeden stoi czasem drożej, gdy drugi zyskuje więcej.',
       );
     } else if (row.next.cost - row.cost < 0.005) {
       parts.push(`Z pozostałych godzin ${at} kosztuje tyle samo.`);

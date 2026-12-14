@@ -140,9 +140,17 @@ export function describeTradeoff(trade, label = slotLabel) {
       changes.push(`${placement.name.toLowerCase()} o ${label(placement.startSlot)} zamiast ${label(before.startSlot)}`);
     }
   });
-  return `Przy ${at} zł za kilogram CO₂ plan się zmienia: ${changes.join(', ')}. To ${money(
-    trade.plan.cost - trade.cheapest.cost,
-  )} więcej i ${carbon(trade.cheapest.carbonKg - trade.plan.carbonKg)} mniej niż plan najtańszy.`;
+  const extra = trade.plan.cost - trade.cheapest.cost;
+  const saved = trade.cheapest.carbonKg - trade.plan.carbonKg;
+  // A roof makes sunny quarter-hours free, so two placements can tie on both
+  // money and grams and the search still moves for the tie-break: the plan
+  // changed, the day did not.
+  if (Math.abs(extra) < 0.005 && Math.abs(saved) < 0.05) {
+    return `Przy ${at} zł za kilogram CO₂ plan się zmienia: ${changes.join(', ')} — ale kosztuje tyle samo i emituje tyle samo co najtańszy. W tej dobie nie ma czego sprzedać.`;
+  }
+  return `Przy ${at} zł za kilogram CO₂ plan się zmienia: ${changes.join(', ')}. To ${money(extra)} więcej i ${carbon(
+    saved,
+  )} mniej niż plan najtańszy.`;
 }
 
 /**
