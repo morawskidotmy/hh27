@@ -287,8 +287,10 @@ they part.
 
 ## Open questions
 
-- The UI/UX is currently poor and needs a focused design pass before submission: improve
-  visual hierarchy, clarity, and ease of use, then verify the result on mobile and desktop.
+- The UI/UX is currently poor and needs a focused design pass before submission. From the
+  moment someone opens the deployment, it should be obvious what the app does, what is
+  happening on screen, and why. There is too much text to expect visitors to read; cut it
+  down and make the purpose and next action clear, then verify the result on mobile and desktop.
 - Evaluate time prediction models as an additional way to improve forecasts, especially
   next-day electricity prices and household load. Compare candidate models against the
   existing persistence and seasonal-naive baselines, and keep only a model that improves
