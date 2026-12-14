@@ -35,6 +35,7 @@
  */
 
 import { COMPASS_CLASSES } from './compass.js';
+import { percent } from './priceforecast.js';
 import { addDays, localClock, localDateKey, utcFromLocal } from './warsaw.js';
 
 /** Minutes in one slot of the Polish day-ahead market. */
@@ -162,6 +163,118 @@ export function readPublishedDay(body, dateKey) {
   }
 
   return { date: dateKey, startUtc, prices };
+}
+
+/**
+ * Days of published prices the card asks for when tomorrow's curve is not out
+ * yet: the window the price forecast averages over (`PRICE_SHAPE_DAYS`), plus
+ * nothing, because the request ends the day before the one being forecast.
+ */
+export const HISTORY_DAYS = 14;
+
+/**
+ * The fewest complete days a forecast will use. A fortnight is what the model was
+ * chosen on; a shorter run is still worth more than a fixed sample day, but below
+ * ten days one weekday has no second sample and the shape is one week's accident.
+ */
+export const MIN_HISTORY_DAYS = 10;
+
+/**
+ * The request the card makes for the run of published days a forecast needs.
+ *
+ * One request, because PSE's OData filter takes a range and `$first` lifts the
+ * hundred-row page cap; `$select` drops the fields the parser does not read, so a
+ * fortnight is about 115 kB instead of 350. The rows carry the same `dtime_utc`
+ * convention as the single day: the instant marks the slot's end.
+ *
+ * @param {string} dateKey the day being forecast, "YYYY-MM-DD"
+ * @param {number} [days]
+ * @returns {string}
+ */
+export function historyUrl(dateKey, days = HISTORY_DAYS) {
+  const first = addDays(dateKey, -days);
+  const last = addDays(dateKey, -1);
+  const filter = `business_date ge '${first}' and business_date le '${last}'`;
+  const query = [
+    `$filter=${encodeURIComponent(filter)}`,
+    `$select=${encodeURIComponent('business_date,dtime_utc,rce_pln')}`,
+    // 110 rows a day: a local day is 92, 96 or 100 quarter-hours, never more.
+    `$first=${days * 110}`,
+  ];
+  return `${PSE_PRICES_API}?${query.join('&')}`;
+}
+
+/**
+ * Read a run of published days into the dense timeline a forecast is fitted on.
+ *
+ * The run is the **contiguous tail** of complete days ending the day before
+ * `dateKey`: a day PSE published with a hole stops the walk, and the days nearer
+ * to the forecast are the ones kept. A gap in the middle of the request therefore
+ * costs the oldest day and not the whole forecast, which is the difference
+ * between one bad publication and a card that cannot answer until it is fixed.
+ *
+ * @param {unknown} body the parsed JSON of `historyUrl(dateKey, days)`
+ * @param {{end: string, days?: number}} options `end` is the day being forecast
+ * @returns {{startUtc: number, stepMinutes: number, slots: number, values: number[], days: number, first: string}}
+ */
+export function readPriceHistory(body, { end, days = HISTORY_DAYS }) {
+  const rows = Array.isArray(/** @type {any} */ (body)?.value) ? /** @type {any} */ (body).value : [];
+  /** @type {Map<string, Map<number, number>>} */
+  const byDate = new Map();
+
+  for (const row of rows) {
+    const dateKey = row?.business_date;
+    if (typeof dateKey !== 'string') continue;
+    const endUtc = Date.parse(`${String(row.dtime_utc).replace(' ', 'T')}Z`);
+    if (!Number.isFinite(endUtc)) continue;
+    const slot = endUtc - SLOT_MS;
+    const value = Number(row.rce_pln);
+    if (!Number.isFinite(value)) continue;
+    const startUtc = utcFromLocal(dateKey);
+    const at = Math.round((slot - startUtc) / SLOT_MS);
+    if (at < 0 || at >= slotsInDay(dateKey)) continue;
+    if (!byDate.has(dateKey)) byDate.set(dateKey, new Map());
+    byDate.get(dateKey).set(at, Math.round(value * 100) / 100);
+  }
+
+  /** @param {string} dateKey @returns {number[]|null} the day's prices, or null if it is not whole */
+  const wholeDay = (dateKey) => {
+    const slots = slotsInDay(dateKey);
+    const values = byDate.get(dateKey);
+    if (values === undefined || values.size !== slots) return null;
+    const out = new Array(slots);
+    for (let i = 0; i < slots; i++) {
+      const value = values.get(i);
+      if (value === undefined) return null;
+      out[i] = value;
+    }
+    return out;
+  };
+
+  /** @type {string[]} */
+  const kept = [];
+  /** @type {number[][]} */
+  const runs = [];
+  for (let back = 1; back <= days; back++) {
+    const dateKey = addDays(end, -back);
+    const day = wholeDay(dateKey);
+    if (day === null) break;
+    kept.unshift(dateKey);
+    runs.unshift(day);
+  }
+
+  if (kept.length < MIN_HISTORY_DAYS) {
+    throw new DayError('unpublished', `${kept.length} whole days of prices before ${end}, ${MIN_HISTORY_DAYS} needed`);
+  }
+
+  return {
+    startUtc: utcFromLocal(kept[0]),
+    stepMinutes: SLOT_MINUTES,
+    slots: runs.reduce((total, day) => total + day.length, 0),
+    values: runs.flat(),
+    days: kept.length,
+    first: kept[0],
+  };
 }
 
 /**
@@ -308,10 +421,11 @@ export function shortDate(dateKey) {
  * and there is nothing missing to explain.
  *
  * @param {object} input
- * @param {'live'|'sample'} input.kind
+ * @param {'live'|'forecast'|'sample'} input.kind
  * @param {string} input.date       the day on the card
  * @param {number} input.now        when the page asked, epoch milliseconds
  * @param {SampleReason|null} [input.reason] why the card is not on tomorrow
+ * @param {{days: number, share: number}|null} [input.error] a forecast day's measured error
  * @returns {{
  *   heading: string,
  *   flag: {text: string, tone: 'warn'|'calm'}|null,
@@ -320,7 +434,7 @@ export function shortDate(dateKey) {
  *   carbonNote: string|null,
  * }}
  */
-export function describeDay({ kind, date, now, reason = null }) {
+export function describeDay({ kind, date, now, reason = null, error = null }) {
   const label = dateLabel(date);
 
   if (kind === 'live') {
@@ -333,6 +447,34 @@ export function describeDay({ kind, date, now, reason = null }) {
       method:
         `Cena rynkowa to krzywa PSE z rynku dnia następnego, opublikowana na ${label} i pobrana dziś o ${fetched}. ` +
         'Zużycie domu to prognoza modelu na ten dzień.',
+      carbonNote:
+        'Suwak złoty/CO₂ potrzebuje emisji, a tej karta nie ma: PSE publikuje cenę dzień wcześniej, ' +
+        'a miks wytwórczy dopiero po dobie. Plan poniżej liczy się więc wyłącznie w złotych.',
+    };
+  }
+
+  // A forecast day is not a failure — before the afternoon it is the normal state
+  // of the market — but it is the one state where the curve itself is the model's,
+  // so it carries its measured error in the same sentence that says so.
+  if (kind === 'forecast') {
+    if (error === null) throw new Error('a forecast day needs the error of the forecast it shows');
+    if (error.days < 10) throw new Error(`${error.days} days is not a forecast window the copy can name`);
+    const tomorrow = date === tomorrowKey(now);
+    const fetched = localClock(now);
+    const share = percent(error.share);
+    return {
+      heading: tomorrow ? 'Plan na jutro' : `Plan na ${label}`,
+      flag: {
+        text:
+          `PSE nie opublikowało jeszcze ceny na ${tomorrow ? 'jutro' : shortDate(date)}. ` +
+          `Plan liczy się na prognozie z ${error.days} dób, która na roku 2025 myliła się o ${share} ceny dnia.`,
+        tone: 'warn',
+      },
+      provenance: `prognoza ceny z ${error.days} dób, pobranych dziś o ${fetched}`,
+      method:
+        `PSE nie opublikowało jeszcze ceny na ${label}, więc cena rynkowa jest prognozą: średnia cena z ${error.days} dób ` +
+        'o tej samej porze dnia plus wczorajsze odchylenie od niej. ' +
+        `Na roku 2025 ta prognoza myliła się o ${share} ceny dnia. Zużycie domu to prognoza modelu na ten dzień.`,
       carbonNote:
         'Suwak złoty/CO₂ potrzebuje emisji, a tej karta nie ma: PSE publikuje cenę dzień wcześniej, ' +
         'a miks wytwórczy dopiero po dobie. Plan poniżej liczy się więc wyłącznie w złotych.',

@@ -7,22 +7,28 @@
  *   npm run tomorrow -- --date 2026-12-13   # any published day
  *   npm run tomorrow -- --tariff tauron-g12w
  *
- * The page does this in the browser through `src/lib/tomorrow.js` and
- * `src/lib/daytariff.js`, so this script is the same code path with a terminal
- * in front of it: it proves the two requests, the slot arithmetic, the day's
- * classes, the tariff price and the placement, without a browser and without a
- * screenshot. It exits 1 when the day is not there, which is what makes it
- * usable as a check on a market holiday or before PSE's afternoon publication.
+ * The page does this in the browser through `src/lib/tomorrow.js`,
+ * `src/lib/priceforecast.js` and `src/lib/daytariff.js`, so this script is the
+ * same code path with a terminal in front of it: it proves the requests, the slot
+ * arithmetic, the day's classes, the tariff price and the placement, without a
+ * browser and without a screenshot.
+ *
+ * Before PSE's afternoon publication there is no curve to print, and the script
+ * does what the card does: it fetches the last fortnight of published prices and
+ * prints the forecast, with the error that forecast scores on the bundled year.
+ * It exits 1 only when neither a published day nor a forecast can be made — a
+ * market holiday, or no network.
  */
 
 import { readFile } from 'node:fs/promises';
 
 import { auditFor } from '../src/lib/audit.js';
-import { calendarFor } from '../src/lib/calendar.js';
+import { calendarAt, calendarFor } from '../src/lib/calendar.js';
 import { classCounts, parseCompassCsv } from '../src/lib/compass.js';
 import { dayClock } from '../src/lib/dayclock.js';
 import { dayTariffFor } from '../src/lib/daytariff.js';
 import { dailyLoads, dayTypeOf, forecastForDate } from '../src/lib/forecast.js';
+import { backtest as priceBacktest, fitPriceModel, forecastPriceDay } from '../src/lib/priceforecast.js';
 import { kwh, money, num } from '../src/lib/format.js';
 import { DEFAULT_ANSWERS, profileFor, profileYear } from '../src/lib/profile.js';
 import { APPLIANCES, NAIVE_TIMES, connectionKw, planDay, planFixed } from '../src/lib/schedule.js';
@@ -30,15 +36,18 @@ import { parsePriceCsv } from '../src/lib/series.js';
 import { resolveTariffs, tariffName } from '../src/lib/tariff.js';
 import {
   DayError,
+  HISTORY_DAYS,
   compassUrl,
   describeDay,
+  historyUrl,
+  readPriceHistory,
   readPublishedCompass,
   readPublishedDay,
   slotsInDay,
   tomorrowKey,
   tomorrowUrl,
 } from '../src/lib/tomorrow.js';
-import { localClock, localDateKey } from '../src/lib/warsaw.js';
+import { localClock, localDateKey, utcFromLocal } from '../src/lib/warsaw.js';
 
 const WEEKDAYS = ['niedzielę', 'poniedziałek', 'wtorek', 'środę', 'czwartek', 'piątek', 'sobotę'];
 const MONTHS = [
@@ -64,9 +73,51 @@ async function getJson(url) {
   return response.json();
 }
 
+/**
+ * The forecast the card would show, or null when it cannot be fitted.
+ *
+ * `prices` is the bundled year, which is what the forecast's error is measured
+ * on — the same measurement the page makes, so the terminal and the card print
+ * the same number.
+ */
+async function forecastDay(date, prices) {
+  try {
+    const history = readPriceHistory(await getJson(historyUrl(date)), { end: date, days: HISTORY_DAYS });
+    const days = dailyLoads(history.values, calendarFor(history));
+    const model = fitPriceModel(days, days.length);
+    const startUtc = utcFromLocal(date);
+    const at = calendarAt(startUtc + 12 * 3_600_000);
+    const clock = dayClock(startUtc, slotsInDay(date));
+    const forecast = clock.sample(forecastPriceDay(model, dayTypeOf(at.weekday, at.free)));
+    const yearDays = dailyLoads(
+      prices.values,
+      calendarFor({ startUtc: prices.startUtc, stepMinutes: prices.stepMinutes, slots: prices.values.length }),
+    );
+    const scored = priceBacktest(yearDays, { shapeDays: model.shapeDays });
+    return {
+      day: { date, startUtc, prices: forecast },
+      error: { days: model.shapeDays, share: scored.model.share },
+      first: history.first,
+    };
+  } catch (error) {
+    console.log(`  prognoza: ${error.message}`);
+    return null;
+  }
+}
+
 async function main() {
   const { date, tariff } = parseArgs(process.argv.slice(2));
   console.log(`asking PSE for ${date}\n  price   ${tomorrowUrl(date)}\n  compass ${compassUrl(date)}`);
+
+  // Read before the requests: the forecast path needs the bundled price year to
+  // print the error it scores, and the report path needs all four.
+  const [tariffs, carbonText, pricesText, compassText] = await Promise.all([
+    readFile(new URL('../src/data/tariffs.json', import.meta.url), 'utf8').then(JSON.parse),
+    readFile(new URL('../src/data/carbon-2025.csv', import.meta.url), 'utf8'),
+    readFile(new URL('../src/data/prices-2025.csv', import.meta.url), 'utf8'),
+    readFile(new URL('../src/data/compass-2025.csv', import.meta.url), 'utf8'),
+  ]);
+  const priceYear = parsePriceCsv(pricesText);
 
   let body;
   let compassBody;
@@ -80,16 +131,28 @@ async function main() {
     return;
   }
 
-  let day;
+  let day = null;
+  let card = null;
   try {
     day = readPublishedDay(body, date);
+    card = describeDay({ kind: 'live', date, now: Date.now() });
   } catch (error) {
     if (!(error instanceof DayError)) throw error;
-    const reason = error.reason === 'unpublished' ? 'unpublished' : 'invalid';
     console.error(`  ${error.message}`);
-    console.error(`  ${describeDay({ kind: 'sample', date, now: Date.now(), reason }).method}`);
-    process.exitCode = 1;
-    return;
+    if (error.reason === 'unpublished') {
+      const made = await forecastDay(date, priceYear);
+      if (made !== null) {
+        console.log(`  prognoza z ${made.error.days} dób, od ${made.first}`);
+        day = made.day;
+        card = describeDay({ kind: 'forecast', date, now: Date.now(), error: made.error });
+      }
+    }
+    if (day === null) {
+      const reason = error.reason === 'unpublished' ? 'unpublished' : 'invalid';
+      console.error(`  ${describeDay({ kind: 'sample', date, now: Date.now(), reason }).method}`);
+      process.exitCode = 1;
+      return;
+    }
   }
 
   // The compass is what prices the recommended tariff's network, so a day
@@ -105,13 +168,12 @@ async function main() {
   const min = Math.min(...day.prices);
   const max = Math.max(...day.prices);
   const mean = day.prices.reduce((sum, value) => sum + value, 0) / day.prices.length;
-  const card = describeDay({ kind: 'live', date, now: Date.now() });
   const clock = dayClock(day.startUtc, day.prices.length);
 
   console.log(`  ${day.prices.length} quarter-hours, ${slotsInDay(date)} in the local day`);
   console.log(`  ${min.toFixed(2)} .. ${max.toFixed(2)} PLN/MWh, mean ${mean.toFixed(2)}`);
   console.log(`  first slot ${localClock(day.startUtc)}, last ${localClock(day.startUtc + (day.prices.length - 1) * 15 * 60_000)}`);
-  console.log(`  pobrane ${localDateKey(Date.now())}`);
+  if (card.flag === null) console.log(`  pobrane ${localDateKey(Date.now())}`);
   console.log(`\n  ${card.heading}`);
   console.log(`  ${card.flag === null ? card.provenance : card.flag.text}`);
   console.log(`  ${card.method}`);
@@ -119,12 +181,6 @@ async function main() {
 
   // The household the page opens on, priced the way the report prices it, so
   // the tariff named here is the one the card would name.
-  const [tariffs, carbonText, pricesText, compassText] = await Promise.all([
-    readFile(new URL('../src/data/tariffs.json', import.meta.url), 'utf8').then(JSON.parse),
-    readFile(new URL('../src/data/carbon-2025.csv', import.meta.url), 'utf8'),
-    readFile(new URL('../src/data/prices-2025.csv', import.meta.url), 'utf8'),
-    readFile(new URL('../src/data/compass-2025.csv', import.meta.url), 'utf8'),
-  ]);
   const terms = resolveTariffs(tariffs).terms;
   const timeline = profileYear();
   const audit = auditFor({
@@ -133,10 +189,10 @@ async function main() {
     operatorId: 'tauron',
     currentGroup: 'G11',
     phases: 'singlePhase',
-    prices: parsePriceCsv(pricesText),
+    prices: priceYear,
     carbon: null,
     compass: parseCompassCsv(compassText),
-    priceYear: parsePriceCsv(pricesText),
+    priceYear,
     timeline,
   });
 

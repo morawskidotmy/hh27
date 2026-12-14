@@ -1,5 +1,5 @@
 import { CURRENT_GROUPS, auditFor, fairnessCopy, fairnessFor } from './lib/audit.js';
-import { calendarFor } from './lib/calendar.js';
+import { calendarAt, calendarFor } from './lib/calendar.js';
 import { parseCarbonCsv } from './lib/carbon.js';
 import { COMPASS_CLASSES, classCounts, parseCompassCsv } from './lib/compass.js';
 import { dayClock } from './lib/dayclock.js';
@@ -10,6 +10,7 @@ import { carbon, kwh, money, num, zlPerMwh, zlPerMwhValue } from './lib/format.j
 import { parseLoadCsv } from './lib/load.js';
 import { FULL_YEAR_DAYS, MeterError, parseMeterCsv } from './lib/meter.js';
 import { backgroundYear, describePlanYear, planYearForOptions } from './lib/plan-year.js';
+import { backtest as priceBacktest, fitPriceModel, forecastPriceDay } from './lib/priceforecast.js';
 import { DEFAULT_ANSWERS, QUESTIONS, describeHousehold, profileYear } from './lib/profile.js';
 import { SLOT_HOURS, priceStats } from './lib/prices.js';
 import { scaleFor } from './lib/scale.js';
@@ -18,16 +19,20 @@ import { parsePriceCsv } from './lib/series.js';
 import { resolveTariffs, tariffName } from './lib/tariff.js';
 import {
   DayError,
+  HISTORY_DAYS,
   compassUrl,
   describeDay,
+  historyUrl,
+  readPriceHistory,
   readPublishedCompass,
   readPublishedDay,
   shortDate,
+  slotsInDay,
   tomorrowKey,
   tomorrowUrl,
 } from './lib/tomorrow.js';
 import { carbonShadowPrice, describeTradeoff, planTradeoff, planYearTradeoff } from './lib/tradeoff.js';
-import { localDateKey } from './lib/warsaw.js';
+import { localDateKey, utcFromLocal } from './lib/warsaw.js';
 
 /**
  * The one page: the questionnaire and the year report, then the plan for a real
@@ -93,7 +98,7 @@ const state = {
   clock: null,
   /** The bundled day, the only one that carries both of its curves. */
   sample: null,
-  /** Tomorrow's published price curve, once PSE has answered. */
+  /** Tomorrow's published price curve, or its forecast before PSE answers. */
   live: null,
   /** Why the card shows what it shows: the `describeDay` reason. */
   liveState: 'pending',
@@ -116,6 +121,10 @@ const state = {
   background: null,
   /** The same forecast method on the real national load year, once it has loaded. */
   loadForecast: null,
+  /** The bundled price year cut into local days, for the price forecast's backtest. */
+  priceDays: null,
+  /** The error the forecast day's sentence prints: its window and its share. */
+  priceForecastError: null,
 };
 
 let fairnessTimer = null;
@@ -747,8 +756,16 @@ function renderFairness() {
  * hand — that is a choice, not a failure, and must not be described as one.
  */
 function dayCopy() {
-  const reason = state.day.kind === 'live' ? null : state.liveState === 'live' ? 'chosen' : state.liveState;
-  return describeDay({ kind: state.day.kind, date: state.day.date, now: Date.now(), reason });
+  if (state.day.kind === 'sample') {
+    const reason = state.live !== null ? 'chosen' : state.liveState;
+    return describeDay({ kind: 'sample', date: state.day.date, now: Date.now(), reason });
+  }
+  return describeDay({
+    kind: state.day.kind,
+    date: state.day.date,
+    now: Date.now(),
+    error: state.priceForecastError,
+  });
 }
 
 /**
@@ -859,7 +876,7 @@ function renderDay() {
  * kept, because it is fitted for one date: the fuse on a December Tuesday is not
  * the fuse on a December Sunday.
  *
- * @param {{kind: 'live'|'sample', date: string, startUtc: number, prices: number[], carbon: number[]|null, compass: number[]|null}} day
+ * @param {{kind: 'live'|'forecast'|'sample', date: string, startUtc: number, prices: number[], carbon: number[]|null, compass: number[]|null}} day
  */
 function showDay(day) {
   state.day = day;
@@ -917,10 +934,79 @@ async function refreshTomorrow() {
           ? 'unpublished'
           : 'invalid'
         : 'unreachable';
+    // Before the afternoon PSE has published nothing for tomorrow, which is the
+    // normal state of the market and not a failure: plan the day on a forecast of
+    // its price instead of on a fixed sample day.
+    if (state.liveState === 'unpublished') await refreshForecast(date);
   }
 
   // The sentence under the card changed, and so did the button that switches days.
   if (state.day.kind === 'sample') renderDay();
+}
+
+/**
+ * The bundled price year, cut into local days, computed once.
+ *
+ * The forecast's error is measured on it, so the number the card prints is the
+ * same one `npm run price-forecast` prints rather than a constant someone typed.
+ *
+ * @returns {import('./lib/forecast.js').LoadDay[]}
+ */
+function priceDays() {
+  if (state.priceDays === null) {
+    const year = state.priceYear;
+    state.priceDays = dailyLoads(
+      year.values,
+      calendarFor({ startUtc: year.startUtc, stepMinutes: year.stepMinutes, slots: year.values.length }),
+    );
+  }
+  return state.priceDays;
+}
+
+/**
+ * Plan tomorrow on a forecast of its price, when PSE has not published it yet.
+ *
+ * The day-ahead curve for tomorrow arrives in the afternoon of the day before, so
+ * for the first half of every day the card had nothing to draw but a fixed sample
+ * day. A household loading the page at 08:00 wants tomorrow, so the card now fits
+ * the model in `src/lib/priceforecast.js` on the last fortnight of published
+ * prices — one request — and plans the day on that. The flag above the figures
+ * says the curve is a forecast and carries the error the model scores on the
+ * bundled year, at the window the live history actually gave it.
+ *
+ * Every failure here leaves the sample day and its own sentence in place: a
+ * forecast is an addition to a card that already worked.
+ *
+ * @param {string} date the day being planned, "YYYY-MM-DD"
+ */
+async function refreshForecast(date) {
+  try {
+    const response = await fetch(historyUrl(date), {
+      signal: AbortSignal.timeout(6000),
+      headers: { accept: 'application/json' },
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+    const history = readPriceHistory(await response.json(), { end: date, days: HISTORY_DAYS });
+    const days = dailyLoads(history.values, calendarFor(history));
+    const model = fitPriceModel(days, days.length);
+
+    // The target day's type is the calendar's, not the history's: a holiday is a
+    // Sunday whatever weekday it falls on.
+    const startUtc = utcFromLocal(date);
+    const at = calendarAt(startUtc + 12 * 3_600_000);
+    const clock = dayClock(startUtc, slotsInDay(date));
+    const prices = clock.sample(forecastPriceDay(model, dayTypeOf(at.weekday, at.free)));
+
+    const scored = priceBacktest(priceDays(), { shapeDays: model.shapeDays });
+    state.priceForecastError = { days: model.shapeDays, share: scored.model.share };
+
+    state.live = { kind: 'forecast', date, startUtc, prices, carbon: null, compass: null };
+    state.liveState = 'forecast';
+    if (state.dayChoice === 'auto') showDay(state.live);
+  } catch {
+    // The sample day keeps the sentence about tomorrow's price not being out.
+  }
 }
 
 function renderDayStats() {
@@ -994,8 +1080,13 @@ function renderDaySwitch() {
   const button = /** @type {HTMLButtonElement} */ (el('day-switch'));
   if (state.day.kind === 'sample' && state.live !== null) {
     button.hidden = false;
-    button.textContent = `Pokaż jutro (${shortDate(state.live.date)})`;
-  } else if (state.day.kind === 'live') {
+    // The button names which of the two it goes back to: a published curve and a
+    // forecast are the same date and a different claim.
+    button.textContent =
+      state.live.kind === 'forecast'
+        ? `Pokaż prognozę na jutro (${shortDate(state.live.date)})`
+        : `Pokaż jutro (${shortDate(state.live.date)})`;
+  } else if (state.day.kind !== 'sample') {
     button.hidden = false;
     button.textContent = `Pokaż dobę z emisją CO₂ (${shortDate(state.sample.date)})`;
   } else {
@@ -1026,7 +1117,7 @@ function initDayControls() {
   });
 
   el('day-switch').addEventListener('click', () => {
-    if (state.day.kind === 'live') {
+    if (state.day.kind !== 'sample') {
       state.dayChoice = 'sample';
       showDay(state.sample);
     } else if (state.live !== null) {
