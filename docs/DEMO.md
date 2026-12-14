@@ -84,11 +84,11 @@ zamiast 0,0893`.
 worth moving: 18 kWh in one cycle.
 
 **Figures.** The plan places the car at Samochód elektryczny 04:15–06:45, the wash
-at Pralka 06:15–08:15 and the dishwasher at Zmywarka 06:00–07:30. The day costs
-WIECZOREM, BEZ PLANU 32,50 zł at the usual times and Z PLANEM 13,96 zł — −18,53 zł,
-57% mniej. The connection: bez planu 11,03 kW — ponad przyłączem, z planem 10,83 kW
-przy przyłączu 11 kW. The year line under the table: 949,95 zł, 91% of the
-1 048,76 zł the dynamic contract adds at unchanged habits.
+at Pralka 06:15–08:15 and the dishwasher at Zmywarka 06:00–07:30. The summary under
+the table reads WIECZOREM, BEZ PLANU 32,50 zł → Z PLANEM 13,96 zł, which is −18,53 zł
+and 57% mniej. The connection: bez planu 11,03 kW — ponad przyłączem, z planem
+10,83 kW przy przyłączu 11 kW. The year line: 949,95 zł, 91% of the 1 048,76 zł the
+dynamic contract adds at unchanged habits.
 
 **Say.** „Auto ładuje się o 04:15 zamiast o 18:00, pranie o 06:15, bo o 06:00 stoją
 już zmywarka i auto. Wieczorne trzydzieści dwa i pół złotego robi się czternaście.
@@ -111,9 +111,10 @@ groszy więcej. Tyle kosztuje czystsza doba — nie trzeba w to wierzyć na sło
 **On screen.** The `Dlaczego` rows under the plan table, one per appliance.
 
 **Figures.** The car: 04:15 zamiast 18:00, at 705 zł/MWh o 04:15 zamiast
-1 728 zł/MWh o 18:00, so the cycle costs 12,58 zł zamiast 29,45 zł. The wash: the
-cheapest hour in its window, 06:00, jest zajęta: stoją tam zmywarka i samochód
-elektryczny — the plan takes 06:15 for 0,02 zł more rather than break the fuse.
+1 728 zł/MWh o 18:00, so the cycle costs 12,58 zł zamiast 29,45 zł. The wash: its
+row says the cheapest hour in the window, 06:00, jest zajęta: stoją tam zmywarka i
+samochód elektryczny — the plan takes 06:15 for 0,02 zł more rather than break the
+fuse.
 
 **Say.** „Każda decyzja ma swoją alternatywę i swoją liczbę: pralka o 06:15, bo o
 06:00 przyłącze by nie wytrzymało."
@@ -171,3 +172,7 @@ The one state that can differ is the day card's first: online it opens on
 tomorrow's published curve, which has no emission curve and no slider. Click
 `Pokaż dobę z emisją CO₂ (13 grudnia)` before 2:15. Offline the card is already
 there and its amber line says why.
+
+If the page disagrees with this script — a refreshed tariff, a new day — run
+`npm run demo`: it prints the figure that moved next to the one the page shows,
+and the script is what changes.
