@@ -125,19 +125,112 @@ instant and have the same length.
 ## 3. Generation mix — energy-charts.info
 
 ```
-https://api.energy-charts.info/public_power?country=pl&start=2026-12-12&end=2026-12-12
+https://api.energy-charts.info/v2/public_power?country=pl&start=2025-01-01&end=2025-12-31
 ```
 
-Fraunhofer ISE's energy-charts API, keyless, 15-minute generation by source for Poland:
-lignite, hard coal, gas, oil, biomass, onshore and offshore wind, solar, hydro, pumped
-storage, battery, plus `Load` and `Residual load`. A one-month request (November 2026)
-returned 2 880 slots × 22 series in about 400 kB.
+Fraunhofer ISE's energy-charts API, keyless, 15-minute net public generation by source for
+Poland. One request returns a whole year: **35 040 slots × 19 series in about 19 MB and
+2.8 seconds**, where the PSE years need 365 requests each.
 
-Carbon intensity is computed from this mix with published emission factors, in a script,
-at build time. It is an **estimate**, and the interface says so.
+The v2 endpoint is used rather than v1 because it describes itself, and the fetch script
+checks that description instead of trusting it: `timezone: Europe/Warsaw`,
+`interval_minutes: 15`, `unit: MW`, timestamps marking the **start** of the interval, and a
+`license` field. A silent change from MW to GW, or from 15 to 60 minutes, would otherwise
+turn every number in the product wrong without an error.
 
-- Licence and attribution must be confirmed before publishing a derived dataset; the
-  site is the reference. Recorded as an open item in `PLAN.md`.
+- Series returned: lignite, hard coal, gas, oil, coal-derived gas, biomass, onshore wind,
+  solar, run-of-river and reservoir hydro, pumped storage generation and consumption,
+  `Others`, `Other renewables`, `Load`, `Residual load`, both renewable shares, and net
+  cross-border trading.
+- Rate limit: a token bucket per IP and endpoint, 2 requests per minute with a burst of 4.
+  One request per run, and the script honours `Retry-After` when it is refused.
+
+**Licence, confirmed 2026-12-14.** The response declares
+`CC BY 4.0 (creativecommons.org/licenses/by/4.0), attribution: energy-charts.info`, and the
+API documentation says the same ("unless stated otherwise, the data provided by the
+Energy-Charts API is licensed under the CC BY 4.0 license"). The attribution string the
+project uses, in the file header and in the interface footer, is:
+
+```
+energy-charts.info / Fraunhofer ISE, CC BY 4.0
+```
+
+The chart site's own `llms.txt` asks for non-commercial use with attribution to
+"Energy-Charts / Fraunhofer ISE", which is narrower than the API's licence; we take the
+API's terms, which cover the data we actually read, and credit the same party. This closes
+the open question in `PLAN.md` — a derived dataset may be published.
+
+### The bundled year, `src/data/carbon-2025.csv`
+
+**242 kB, 35 040 slots**, on the same timeline as the prices and the load, so slot *i* is
+the same quarter-hour in all three files. The mix itself is not bundled: a year of it is
+19 MB, and nothing in the product plots individual fuels.
+
+| Fact | 2025 |
+| --- | --- |
+| min | **294.92** g CO₂eq/kWh, 2025-06-30 12:00 (a sunny Monday noon) |
+| max | **904.79** g CO₂eq/kWh, 2025-01-15 20:45 (a January evening) |
+| mean | **656.04** g CO₂eq/kWh |
+| midday 11:00–13:00 | **534** g/kWh |
+| evening 18:00–21:00 | **711** g/kWh |
+| night 02:00–04:00 | **721** g/kWh |
+| cleanest month | June, **556**; dirtiest February, **758** |
+
+The night is as dirty as the evening: the clean hours are the solar ones. That matters for
+the product, because the cheapest hours are the solar ones too — over all 35 040 slots the
+price and the intensity correlate at **r = 0.67**, so a plan that follows the money usually
+follows the carbon, and the złoty/CO₂ slider has real work only where they part.
+
+### The method
+
+Per quarter-hour, the output-weighted average of each fuel's lifecycle emission factor:
+
+\[ \text{intensity} = \frac{\sum_i \text{MW}_i \times \text{factor}_i}{\sum_i \text{MW}_i} \]
+
+It is the average intensity of the electricity generated in that slot, **not** the marginal
+plant that would have ramped if the load had not moved. arXiv:2504.07248 is the reason that
+distinction is written down rather than glossed over, and the interface presents the figure
+as an estimate.
+
+| Source | g CO₂eq/kWh | Table |
+| --- | --- | --- |
+| lignite | 1093 | UNECE 2021, §3.1, lignite at 38% net efficiency |
+| hard coal | 1001 | UNECE 2021, §3.1, hard coal PC at 39% net efficiency |
+| gas | 490 | IPCC AR5 Annex III, gas combined cycle, median |
+| oil, coal-derived gas, `Others` | 700 | IPCC AR5 Annex III, other fossil median, as quoted by Ember (2024) |
+| biomass | 230 | IPCC AR5 Annex III, dedicated biomass, median |
+| solar | 48 | IPCC AR5 Annex III, utility-scale PV, median |
+| other renewables | 38 | IPCC AR5 Annex III, geothermal median |
+| wind onshore | 11 | IPCC AR5 Annex III, wind onshore, median |
+| hydro | 24 | IPCC AR5 Annex III, hydropower, median |
+| pumped storage | 0 | its emissions are counted at the charging slot |
+
+Two tables rather than one because coal is half of Polish generation and the IPCC publishes
+a single "Coal — PC" row (820) that cannot separate lignite from hard coal, while UNECE
+publishes both for European plants. Everything else takes the AR5 median. The factors, the
+formula and the list of what is left out are written into the file's own header by
+`describeMethod()`, so the method travels with the numbers.
+
+Left out of the sum, each for a stated reason: `Load` and `Residual load` (demand),
+the two renewable shares (per cent, not megawatts), net cross-border trading (the
+neighbouring mix is not in this file, so this is the **domestic** intensity), and pumped
+storage consumption (a load; its emissions sit at the charging slot).
+
+**Cross-check.** Ember, in the Our World in Data export read on 2026-12-14, puts Poland's
+2025 intensity at **588.6** g CO₂eq/kWh. Ours is 11% higher, which is the expected direction:
+Ember blends capacity-weighted country factors while we take European plant-level coal
+factors. `test/carbon.test.js` keeps the annual mean within 20% of Ember's figure, so a
+wrong factor or a dropped fuel fails the suite.
+
+Refresh:
+
+```bash
+npm run fetch:carbon -- --year 2025   # one request, about three seconds
+```
+
+Re-running the script is also the check on the file: unlike the PSE years there is nothing
+to spot-check day by day, because the whole year arrives in one response and the script
+refuses a response whose resolution, unit, timezone or slot count has changed.
 
 ## 4. Reference prices
 

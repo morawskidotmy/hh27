@@ -26,19 +26,20 @@ npm run dev     # http://localhost:5173
 ## Test it
 
 ```bash
-npm test        # node --test, 42 tests
+npm test        # node --test, 60 tests
 ```
 
 There are no runtime dependencies, so a clean clone runs without `npm install`.
 
 ## Refresh the data
 
-The app reads only the files in `src/data/`. They are snapshots, and three commands
+The app reads only the files in `src/data/`. They are snapshots, and four commands
 regenerate and check them:
 
 ```bash
 npm run fetch:prices -- --year 2025   # a year of PSE prices, about 90 seconds
 npm run fetch:load -- --year 2025     # a year of national load, the same shape
+npm run fetch:carbon -- --year 2025   # a year of grid carbon intensity, one request
 npm run verify:data                   # re-fetch 9 days and compare to the last decimal
 ```
 
@@ -57,13 +58,18 @@ A skeleton on one real day of PSE prices, over a bundled year:
   10 463.96 MW on Easter Monday at 05:45, maximum 26 134.96 MW on 24 November at 12:00,
   and an average evening 5 529 MW above the small hours — the gap the scale view divides.
   Every one of the 480 rows re-checked against PSE matched to 0.00 MW;
+- **a full year of grid carbon intensity** on the same timeline, 242 kB: mean 656 g CO₂eq
+  per kWh, from 295 at noon on 30 June to 905 on an evening in January. The fuel factors,
+  the formula and every series deliberately left out are written into the file's header, so
+  the number carries its own derivation;
 - three flexible loads with their own windows, including an electric car available from
   17:00 until 07:00;
 - a plan that puts each load in its cheapest feasible window, and the saving against a
   typical evening schedule;
 - tests that check the chosen window against a brute-force search, that no load overruns
-  its deadline, that an overnight window wraps past midnight, and that the bundled year
-  has every quarter-hour of every local day, including the two days the clock changes.
+  its deadline, that an overnight window wraps past midnight, that the bundled years have
+  every quarter-hour of every local day including the two the clock changes, and that the
+  carbon year agrees with an independent published estimate to within 20%.
 
 It is a skeleton: loads are placed independently, so the main fuse is not yet a constraint,
 and the year is not yet replayed through a household. `PLAN.md` is the order the rest
@@ -77,14 +83,17 @@ src/app.js            rendering and state
 src/lib/series.js     the bundled years: the dense CSV codec and the slot timeline
 src/lib/prices.js     price series, window cost, cheapest window
 src/lib/load.js       the national load year, same codec under its own column
+src/lib/carbon.js     the fuel factors, the method, and one quarter-hour's intensity
 src/lib/schedule.js   appliances, windows, the day plan
 src/lib/warsaw.js     Polish wall clock: the EU summer-time rule, local dates
 src/lib/format.js     Polish number formatting
 src/data/             bundled datasets, with provenance in each file
 scripts/serve.mjs     static file server for development
-scripts/lib/          the PSE fetch, the dense year and the spot check, shared by both datasets
+scripts/lib/          the PSE fetch, the dense year and the spot check, shared by both datasets;
+                      the energy-charts mix, one year per request
 scripts/fetch-prices.mjs   rebuild a year of prices from PSE
 scripts/fetch-load.mjs     rebuild a year of national load from PSE
+scripts/fetch-carbon.mjs   derive a year of carbon intensity from the generation mix
 scripts/verify-prices.mjs  check the bundled prices against the live API
 scripts/verify-load.mjs    check the bundled load against the live API
 test/                 node:test suites
@@ -100,8 +109,8 @@ All public, all keyless, all bundled so the app runs offline. Endpoints, sample 
 licence notes are in [`docs/research/DATA.md`](docs/research/DATA.md).
 
 - **Prices and load**: PSE, the Polish transmission operator, at 15-minute resolution.
-- **Generation mix**: energy-charts.info (Fraunhofer ISE), 15-minute, for a carbon-intensity
-  estimate.
+- **Generation mix**: energy-charts.info (Fraunhofer ISE), 15-minute, CC BY 4.0 — the
+  source of the carbon-intensity estimate, credited in the page footer.
 - **Tariff prices**: sellers' lists approved by URE, transcribed with their decision dates.
 
 No API keys, no paid services, no LLM calls, no personal data leaving the browser.

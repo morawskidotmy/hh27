@@ -183,3 +183,37 @@ replay, without constructing a formatter per call.
 **Cost.** If the EU ever abolishes the clock change, this file is wrong and the tz
 database would have been right. The rule is tested at the transitions of three different
 years, so the failure would be loud rather than silent.
+
+## 2026-12-14 — Carbon is a lifecycle estimate of the domestic mix, bundled as one series
+
+**Decision.** For every quarter-hour, compute the grid's intensity as the output-weighted
+average of published lifecycle emission factors over the fuels energy-charts reports, and
+bundle only the resulting 35 040 values (`src/data/carbon-2025.csv`), not the mix.
+
+**Why.** The household decision needs a number per slot, and the average of what is running
+is the only figure we can compute from data we can cite. The factors come from two tables
+that fit in the file header — IPCC AR5 Annex III medians for everything, UNECE 2021 for the
+two coal grades, because AR5's single "Coal — PC" row cannot separate lignite from hard
+coal and coal is half of Polish generation. Bundling the intensity instead of the mix keeps
+19 MB off the phone and out of the repository.
+
+**Rejected.** *Marginal emissions* — which plant would have ramped — needs a merit-order
+model we cannot validate against anything, and arXiv:2504.07248 shows average signals are
+weak proxies for actual reduction anyway; the number is therefore labelled an estimate and
+never leads a screen. *Direct combustion factors with assumed Polish plant efficiencies* —
+the same order of magnitude, but it adds an unverifiable efficiency assumption per fuel
+where a published lifecycle median needs none. *A single source for all fuels* — simpler to
+explain, but AR5's 820 for all coal would put the year at 543 g/kWh, which is below every
+published estimate for Poland.
+
+**What the year says, and it changes the pitch.** The night is as dirty as the evening
+(721 against 711 g/kWh) and the clean hours are the solar ones (534 at midday), while the
+cheapest hours are the solar ones too: price and intensity correlate at r = 0.67 across the
+year. So a plan that follows the money usually follows the carbon, and the złoty/CO₂ slider
+earns its place only where they part — which is a more honest claim than "cheap is clean",
+and a more interesting demo than a trade-off that does not exist.
+
+**Cost.** The absolute level is a methodological choice: our 656 g CO₂eq/kWh for 2025 sits
+11% above Ember's 588.6, and a juror who checks will find the gap. The file header, DATA.md
+and the test that keeps us within 20% of Ember all state it rather than hide it. Net imports
+are excluded, so this is the domestic mix, not what a household actually consumed.
