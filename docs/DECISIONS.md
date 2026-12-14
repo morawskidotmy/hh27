@@ -1,0 +1,130 @@
+# Decisions
+
+Dated entries, newest last. Each records what was decided, why, and what it costs. Do not
+reopen one without a new fact: append a superseding entry instead.
+
+## 2026-12-14 — One product: Przesuń Prąd
+
+**Decision.** Build a single household energy planner, not a platform with modules.
+
+**Why.** The rubric gives 10 of 18 points to social usefulness and the idea, and the
+competition is one team over seven weeks. A sharp product that answers two questions beats
+a broad one that answers none.
+
+**Cost.** We give up the "community", "industrial" and "education game" framings in the
+competition's area list. They stay as a later mode or a lesson plan, not as scope.
+
+## 2026-12-14 — No runtime dependencies, no build step
+
+**Decision.** Vanilla ES modules in the browser. No framework, no bundler, no npm packages
+at runtime. Node's built-in test runner for tests, and a 40-line static server for
+development.
+
+**Why.** Three reasons that reinforce each other: the rubric scores speed explicitly
+(*responsiveness — in the sense of speed of operation*); the rules allow ten minutes for
+installation and a clean clone that needs no install beats that by a wide margin; and an
+unattended loop is less likely to break on a dependency bump than on its own code.
+
+**Cost.** No component model, so rendering is explicit `innerHTML` from template strings.
+Acceptable for one page. If the UI grows past a few screens this decision should be
+revisited, and the way to revisit it is a new entry here.
+
+## 2026-12-14 — Static hosting, no backend
+
+**Decision.** The whole product is files. Deployment is GitHub Pages.
+
+**Why.** No accounts, no database, no personal data leaving the browser. It also removes a
+whole class of failure from a competition submission: nothing to keep running in February.
+
+**Cost.** No cross-device sync and no server-side aggregation. The scale view is therefore a
+simulation, clearly labelled as one.
+
+## 2026-12-14 — Bundle data snapshots; never fetch at runtime
+
+**Decision.** A refresh script pulls PSE prices, PSE load and the Polish generation mix, and
+writes CSV/JSON into `src/data/`. The app reads only those files.
+
+**Why.** The product must work in a classroom with no network, must not depend on a third
+party staying up during judging, and must be reproducible: the same file gives the same
+number on every machine.
+
+**Cost.** Data ages. Every dataset carries its fetch date, and the interface prints it.
+
+## 2026-12-14 — Price first, carbon second
+
+**Decision.** The headline claim is always money. CO₂ appears as a secondary estimate with
+a stated method, and the interface says that enough load shifting moves the signal itself.
+
+**Why.** arXiv:2504.07248 shows that average carbon-intensity signals are a weak guide to
+actual emission reduction. Claiming carbon savings we cannot prove would be the easiest way
+to lose a jury of experts, and the money is real regardless.
+
+**Cost.** A weaker climate story in the pitch. Worth it.
+
+## 2026-12-14 — A deterministic optimiser, and a small forecast
+
+**Decision.** Scheduling is solved exactly (scan over feasible windows, later a
+capacity-constrained dynamic program). Forecasting is a small model fitted offline, with
+coefficients committed.
+
+**Why.** arXiv:2609.14776 measured a persistence-forecast MPC at 99.2% of a perfect-foresight
+optimum while a reinforcement-learning agent did worse than no storage at all. The last
+0.8% is not worth losing the ability to explain every decision.
+
+**Cost.** No claim of "AI" in the fashionable sense. The bonus criterion names predictive
+algorithms and big data as well, and both are genuinely present.
+
+## 2026-12-14 — 15-minute slots as the base resolution
+
+**Decision.** Internally everything is a quarter-hour slot, 96 per day, 35 040 per year.
+
+**Why.** It is the native resolution of the Polish day-ahead price and of the settlement
+period for imbalance. Downsampling to hours would hide the midday solar dip that makes the
+product interesting.
+
+**Cost.** Every dataset must be resampled to 15 minutes, and the year is 35 040 numbers per
+series. Both are cheap.
+
+## 2026-12-14 — An overnight window wraps past midnight
+
+**Decision.** A load whose deadline is earlier on the clock than its start (a car available
+from 17:00 until 07:00) is scheduled on a cyclic day, not clamped to midnight.
+
+**Why.** The first prototype clamped it, and the car was therefore scheduled into the most
+expensive evening hours — the exact mistake the product exists to prevent. Found by looking
+at the rendered plan, not by a test.
+
+**Cost.** Slot arithmetic needs a modulo path, and tests must check containment on a cycle.
+
+## 2026-12-14 — The tariff audit is labelled "at unchanged consumption"
+
+**Decision.** Every counterfactual bill says *przy niezmienionym zużyciu* and the interface
+shows the saving that becomes available once behaviour changes, separately.
+
+**Why.** arXiv:2202.05517 is about exactly this bias: a household on a new tariff behaves
+differently, so a forecast from old data is optimistic. Stating the assumption is cheaper
+than being caught by it.
+
+**Cost.** Two numbers where one would be punchier.
+
+## 2026-12-14 — Two distribution operators first
+
+**Decision.** Transcribe tariff tables for Tauron and PGE first, behind a data shape that
+takes the rest.
+
+**Why.** They cover the largest share of households, and five operators times five tariff
+groups is a transcription job that would eat a week.
+
+**Cost.** A household served by Enea, Energa or Stoen sees fewer options until the table is
+extended. The interface must say which operators are covered rather than pretending to be
+complete.
+
+## 2026-12-14 — Polish interface, English code and documents
+
+**Decision.** All user-facing copy in Polish. Identifiers, comments, commits and docs in
+English.
+
+**Why.** The competition is Polish and the jury reads Polish. The repository is also the
+loop's memory, and English keeps it consistent with the research it cites.
+
+**Cost.** Two vocabularies to keep in sync. The Polish labels live in one place per screen.
