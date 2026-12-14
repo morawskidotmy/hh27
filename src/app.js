@@ -451,10 +451,14 @@ function renderReport(audit) {
   el('subline').textContent = audit.verdict.caption;
   el('headline-pv').textContent = audit.pvNote;
   el('headline-pv').hidden = audit.pvNote === '';
-  el('assumption').textContent =
-    `przy niezmienionym zużyciu · taryfy ${state.data.validFrom.slice(0, 4)} · profil na roku ` +
+  // The pill carries the one assumption that changes what the figure means. The
+  // provenance of the year — which tariffs, which profile — belongs with the
+  // table it describes rather than in the first thing a visitor reads.
+  el('assumption').textContent = 'przy niezmienionym zużyciu';
+  const provenance =
+    `taryfy ${state.data.validFrom.slice(0, 4)} · profil na roku ` +
     `${localDateKey(state.timeline.startUtc).slice(0, 4)}` +
-    (audit.profile.measured === undefined ? ' · z modelu' : ' · z licznika');
+    (audit.profile.measured === undefined ? ' z modelu' : ' z licznika');
   el('household').textContent = describeHousehold(state.answers);
   renderLiveResult(audit);
 
@@ -528,12 +532,13 @@ function renderReport(audit) {
     })
     .join('');
 
-  el('tariff-caption').textContent = `Brutto w roku, przy niezmienionym zużyciu. Operator: ${audit.operatorName}.`;
+  el('tariff-caption').textContent =
+    `Brutto w roku, przy niezmienionym zużyciu. Operator: ${audit.operatorName} · ${provenance}.`;
 
   el('elsewhere').textContent =
     audit.elsewhere.length === 0
       ? ''
-      : `Dla porównania, u innego operatora: ${audit.elsewhere
+      : `Inny operator: ${audit.elsewhere
           .map((entry) => `${entry.operatorName} ${tariffName(entry.option)} — ${money(entry.bill.gross)}`)
           .join('; ')}. Operatora nie wybierasz, więc to informacja, nie oferta.`;
 

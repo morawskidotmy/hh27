@@ -628,6 +628,12 @@ table.plan tbody th {
   display: none;
 }
 
+/* The next action, said once: the form is live, the report above it follows
+   every answer. It sits under the card's heading, before the first question. */
+.profile-lede {
+  margin: -8px 0 14px;
+}
+
 @media (min-width: 980px) {
   .live-result {
     position: static;

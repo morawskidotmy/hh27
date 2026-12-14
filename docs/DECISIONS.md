@@ -1234,3 +1234,32 @@ appear, and the column headers still announce at desktop width. The phone row is
 instead of one, so the table is not shorter than before — it is legible, which is the point. The
 `thead` is hidden below 640 px, so a reader who resizes across the breakpoint sees the header
 disappear and the labels appear in the cells.
+
+## 2026-12-14 — The first screen says one thing and offers one action
+
+**Decision.** The hero is two sentences. The assumption chip under the figure carries only
+`przy niezmienionym zużyciu`; the provenance of the year (`taryfy 2026 · profil na roku 2025 z
+modelu`) moved into the tariff table's caption. The other-operator line lost its preamble
+(`Dla porównania, u innego operatora:` → `Inny operator:`). The form says what it is for:
+`Odpowiedz na osiem pytań — raport liczy się od razu.` under `Twój dom`.
+
+**Why.** A note on the repository asked for exactly this: from the moment someone opens the page it
+should be obvious what the app does, what is happening, and what to do next, without reading a
+paragraph. The first screen had four pieces of prose before the product's figure — a five-line lede,
+a two-line assumption chip full of year numbers, a household line, and a caption — and nothing
+saying that the form below the report is live. The provenance is not less true for moving: the
+caption of the table is where a reader checking the numbers already looks, and the chip now says the
+one thing that changes what the figure means.
+
+**Rejected.** *Dropping the provenance entirely* — a juror and a suspicious household both need to
+know which tariff table and which profile the złoty came from; it is the difference between a
+calculator and a horoscope. *Cutting the household line* — it is the sentence that makes the number
+about the reader's own house, and it is one line of dots, not prose. *A tooltip or a `<details>` for
+the provenance* — one more tap for a fact that belongs in a caption. *Putting the next action in the
+report card* (`Zmień odpowiedzi poniżej`) — on a wide screen the form is beside the report, not
+below it, so the sentence would be wrong at the width where most judging happens; the form's own
+heading is the same place at both widths.
+
+**Cost.** A reader who wants the year of the tariff table now finds it under the stats instead of
+above them, one line lower than before. The form gained a line, which is the one place a line earns
+its space: it is the only instruction on the page.
