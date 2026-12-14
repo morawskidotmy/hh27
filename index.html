@@ -23,7 +23,50 @@
       </header>
 
       <div class="layout">
-        <section class="card" aria-labelledby="profile-title">
+        <section class="card" id="report-card" aria-labelledby="report-title" aria-busy="true">
+          <h2 id="report-title">Raport roku</h2>
+          <p class="headline" id="headline">Liczę Twój rok…</p>
+          <p class="headline-note" id="subline"></p>
+          <p class="assumption" id="assumption">przy niezmienionym zużyciu</p>
+          <p class="household" id="household"></p>
+
+          <div id="report-stats" class="stats"></div>
+
+          <table class="plan tariffs" id="tariffs">
+            <caption id="tariff-caption">
+              Brutto w roku, przy niezmienionym zużyciu
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Taryfa</th>
+                <th scope="col" class="col-number">Rok</th>
+                <th scope="col" class="col-number col-diff">Różnica</th>
+                <th scope="col" class="col-zones">Strefy</th>
+              </tr>
+            </thead>
+            <tbody id="tariff-rows"></tbody>
+          </table>
+          <p class="fineprint" id="elsewhere"></p>
+
+          <details class="explain" id="dynamic-details" hidden>
+            <summary id="dynamic-summary">Umowa z ceną dynamiczną</summary>
+            <div id="dynamic-body"></div>
+          </details>
+
+          <details class="explain" id="co2">
+            <summary id="co2-summary">CO₂ z sieci</summary>
+            <div id="co2-body"></div>
+          </details>
+
+          <div class="fairness" id="fairness" aria-live="polite">
+            <h3>Komu ta taryfa szkodzi?</h3>
+            <p class="fineprint" id="fairness-intro"></p>
+            <div id="fairness-rows"></div>
+          </div>
+        </section>
+
+        <section class="card" id="profile-card" aria-labelledby="profile-title">
+          <p class="live-result" id="live-result" aria-live="polite"></p>
           <h2 id="profile-title">Twój dom</h2>
           <form id="answers" class="questions"></form>
           <div class="basis">
@@ -66,47 +109,6 @@
               </div>
             </div>
           </details>
-        </section>
-
-        <section class="card" id="report-card" aria-labelledby="report-title" aria-busy="true">
-          <h2 id="report-title">Raport roku</h2>
-          <p class="headline" id="headline">Liczę Twój rok…</p>
-          <p class="headline-note" id="subline"></p>
-          <p class="assumption" id="assumption">przy niezmienionym zużyciu</p>
-
-          <div id="report-stats" class="stats"></div>
-
-          <table class="plan tariffs" id="tariffs">
-            <caption id="tariff-caption">
-              Brutto w roku, przy niezmienionym zużyciu
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Taryfa</th>
-                <th scope="col" class="col-number">Rok</th>
-                <th scope="col" class="col-number">Różnica</th>
-                <th scope="col" class="col-zones">Strefy</th>
-              </tr>
-            </thead>
-            <tbody id="tariff-rows"></tbody>
-          </table>
-          <p class="fineprint" id="elsewhere"></p>
-
-          <details class="explain" id="dynamic-details" hidden>
-            <summary id="dynamic-summary">Umowa z ceną dynamiczną</summary>
-            <div id="dynamic-body"></div>
-          </details>
-
-          <details class="explain" id="co2">
-            <summary id="co2-summary">CO₂ z sieci</summary>
-            <div id="co2-body"></div>
-          </details>
-
-          <div class="fairness" id="fairness" aria-live="polite">
-            <h3>Komu ta taryfa szkodzi?</h3>
-            <p class="fineprint" id="fairness-intro"></p>
-            <div id="fairness-rows"></div>
-          </div>
         </section>
       </div>
 
@@ -177,10 +179,13 @@
           Wersja rozwojowa. Raport liczy taryfy regulowane i umowę z ceną dynamiczną na roku
           2025 z PSE, plan dnia i roku pilnuje terminu i wspólnego bezpiecznika, suwak złoty/CO₂
           wycenia kilogram emisji na tym samym planie, a widok skali dzieli ten plan przez
-          prawdziwe krajowe zapotrzebowanie. Tło domu na dobę planu jest prognozą dopasowaną na
-          własnym roku domu, a jej błąd liczę na dniach, których model nie widział. Cenę na jutro
-          pobieram z PSE w Twojej przeglądarce, bez klucza i bez pośrednika; bez sieci zostaje
-          ostatnia doba z obiema krzywymi, opisana jako przykładowa.
+          prawdziwe krajowe zapotrzebowanie.
+        </p>
+        <p>
+          Cenę na jutro pobieram z PSE w Twojej przeglądarce, bez klucza i bez pośrednika; bez
+          sieci zostaje ostatnia doba z obiema krzywymi, opisana jako przykładowa. Tło domu na
+          dobę planu jest prognozą dopasowaną na własnym roku domu, a jej błąd liczę na dniach,
+          których model nie widział.
         </p>
         <p class="sources">
           Dane: PSE — ceny dnia następnego (RCE) i zapotrzebowanie KSE,

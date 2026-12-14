@@ -3,11 +3,11 @@ import { calendarFor } from './lib/calendar.js';
 import { parseCarbonCsv } from './lib/carbon.js';
 import { describeRow, explainDayPlan } from './lib/explain.js';
 import { backtest, dailyLoads, dayTypeOf, describeBacktest, describeForecast, forecastForDate } from './lib/forecast.js';
-import { carbon, kwh, money, num, zlPerMwh } from './lib/format.js';
+import { carbon, kwh, money, num, zlPerMwh, zlPerMwhValue } from './lib/format.js';
 import { parseLoadCsv } from './lib/load.js';
 import { FULL_YEAR_DAYS, MeterError, parseMeterCsv } from './lib/meter.js';
 import { billPlanYear } from './lib/plan-year.js';
-import { DEFAULT_ANSWERS, QUESTIONS, profileFor, profileYear } from './lib/profile.js';
+import { DEFAULT_ANSWERS, QUESTIONS, describeHousehold, profileFor, profileYear } from './lib/profile.js';
 import { SLOT_HOURS, priceStats, slotLabel } from './lib/prices.js';
 import { scaleFor } from './lib/scale.js';
 import { APPLIANCES, NAIVE_TIMES, connectionKw, planDay as solveDayPlan, planFixed } from './lib/schedule.js';
@@ -406,6 +406,8 @@ function renderReport(audit) {
     `przy niezmienionym zużyciu · taryfy ${state.data.validFrom.slice(0, 4)} · profil na roku ` +
     `${localDateKey(state.timeline.startUtc).slice(0, 4)}` +
     (audit.profile.measured === undefined ? ' · z modelu' : ' · z licznika');
+  el('household').textContent = describeHousehold(state.answers);
+  renderLiveResult(audit);
 
   const pv =
     audit.profile.pvUsedKwh > 0
@@ -488,6 +490,25 @@ function renderReport(audit) {
 }
 
 /**
+ * The number the answers move, pinned to the top of the form on a phone.
+ *
+ * Below 980 px the report sits above the questions, so an answer changed at the
+ * bottom of the form would move a figure nobody can see. The strip is that
+ * figure: the cheapest tariff and what the switch is worth, recomputed with the
+ * report. On a wider screen the two sit side by side and the strip keeps only
+ * its `aria-live` job, so a screen reader hears the new result where the eye
+ * would have caught it.
+ *
+ * @param {ReturnType<typeof auditFor>} audit
+ */
+function renderLiveResult(audit) {
+  const best = `<strong class="keep-case">${tariffName(audit.best.option)}</strong>`;
+  const worth =
+    audit.saving > 0 ? `<span class="saving">−${money(audit.saving)} w roku</span>` : '<span>Twoja taryfa</span>';
+  el('live-result').innerHTML = `<span>Najtaniej: ${best}</span>${worth}`;
+}
+
+/**
  * The dynamic contract, one tap below the table: what it would cost, and the
  * three facts that decide whether the number is believable — the household's own
  * average price against the year's, the resolution the contract settles at, and
@@ -548,10 +569,11 @@ function renderDynamic(audit) {
 
 function refreshFairness() {
   const key = `${state.operatorId}|${state.currentGroup}|${state.phases}`;
-  if (state.fairness !== null && state.fairnessKey === key) {
-    renderFairness();
-    return;
-  }
+  // The panel prices other households, so the answers do not move it: when the
+  // key is unchanged the markup on screen is already right, and re-writing it
+  // would make the polite live region announce the same panel again on every
+  // answer change.
+  if (state.fairness !== null && state.fairnessKey === key) return;
 
   el('fairness-intro').textContent = 'Liczę panel innych gospodarstw…';
   el('fairness-rows').innerHTML = '';
@@ -695,6 +717,10 @@ function renderDayStats() {
   const co2 = state.day.carbon;
   const n = state.prices.length;
 
+  // The unit is set smaller than the figure: "1 840 zł/MWh" is the widest stat
+  // on the card, and at phone width it otherwise breaks after the number.
+  const price = (value) => `<strong>${zlPerMwhValue(value)}<span class="unit"> zł/MWh</span></strong>`;
+
   // The emission figures only exist for a day whose mix has been published, so
   // the stat is drawn with the curve it describes rather than as a dash.
   const carbonStat =
@@ -703,10 +729,10 @@ function renderDayStats() {
       : `<div class="stat"><span class="stat-label">CO₂ z sieci</span><strong>${Math.round(Math.min(...co2))}–${Math.round(Math.max(...co2))}</strong><span class="stat-note">g/kWh, najczyściej o&nbsp;${slotLabel(co2.indexOf(Math.min(...co2)))}</span></div>`;
 
   return `
-    <div class="stat"><span class="stat-label">Najtaniej</span><strong>${zlPerMwh(s.min)}</strong><span class="stat-note">o ${slotLabel(s.minSlot)}</span></div>
-    <div class="stat"><span class="stat-label">Najdrożej</span><strong>${zlPerMwh(s.max)}</strong><span class="stat-note">o ${slotLabel(s.maxSlot)}</span></div>
-    <div class="stat"><span class="stat-label">Średnio</span><strong>${zlPerMwh(s.mean)}</strong><span class="stat-note">z ${n} kwadransów</span></div>
-    <div class="stat stat-accent"><span class="stat-label">Szczyt / dołek</span><strong>${(s.max / s.min).toFixed(1)}×</strong><span class="stat-note">${zlPerMwh(s.min)} → ${zlPerMwh(s.max)}</span></div>
+    <div class="stat"><span class="stat-label">Najtaniej</span>${price(s.min)}<span class="stat-note">o ${slotLabel(s.minSlot)}</span></div>
+    <div class="stat"><span class="stat-label">Najdrożej</span>${price(s.max)}<span class="stat-note">o ${slotLabel(s.maxSlot)}</span></div>
+    <div class="stat"><span class="stat-label">Średnio</span>${price(s.mean)}<span class="stat-note">z ${n} kwadransów</span></div>
+    <div class="stat stat-accent"><span class="stat-label">Szczyt / dołek</span><strong>${num(Number((s.max / s.min).toFixed(1)))}×</strong><span class="stat-note">${zlPerMwh(s.min)} → ${zlPerMwh(s.max)}</span></div>
     ${carbonStat}
   `;
 }

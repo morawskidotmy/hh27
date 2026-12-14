@@ -642,3 +642,47 @@ export function describeAnswers(input) {
 
   return `${parts.join(' · ')}.`;
 }
+
+/** Polish "a, b i c": the last two join with a word, not a comma. */
+const joinPolish = (items) =>
+  items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} i ${items[items.length - 1]}`;
+
+/**
+ * The same answers as a caption for the report: what the house is, without the
+ * defaults.
+ *
+ * `describeAnswers` is the CLI's dump and names everything, including what is
+ * absent ("bez auta na prąd", "bez PV"). On the page the line sits under the
+ * headline the report leads with, so it carries only the answers that shape the
+ * number — a hot water system is named only when it is not the heating one, and
+ * a car or a roof only when there is one.
+ *
+ * @param {Partial<Answers>} input
+ * @returns {string}
+ */
+export function describeHousehold(input) {
+  const answers = normalizeAnswers(input);
+  const label = (id, value) => {
+    const question = QUESTIONS.find((candidate) => candidate.id === id);
+    const option = question?.options.find((candidate) => candidate.value === value);
+    return (option?.label ?? String(value)).toLowerCase();
+  };
+
+  const people = `${answers.people} ${answers.people === 1 ? 'osoba' : answers.people < 5 ? 'osoby' : 'osób'}`;
+  const parts = [people, label('building', answers.building), label('heating', answers.heating)];
+
+  if (answers.hotWater !== answers.heating) parts.push(`woda: ${label('hotWater', answers.hotWater)}`);
+  // The label the questionnaire prints is "Płyta elektryczna lub indukcyjna",
+  // which is a whole line on its own; the report only needs to know it is electric.
+  if (answers.cooking === 'electric') parts.push('płyta elektryczna');
+
+  const appliances = answers.appliances.map((id) => label('appliances', id));
+  if (appliances.length > 0) parts.push(joinPolish(appliances));
+
+  if (answers.car === 'ev') parts.push('auto elektryczne');
+  else if (answers.car === 'plugin') parts.push('hybryda plug-in');
+
+  if (answers.pvKwp > 0) parts.push(`${answers.pvKwp} kWp paneli`);
+
+  return parts.join(' · ');
+}

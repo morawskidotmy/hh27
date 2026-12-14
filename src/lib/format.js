@@ -22,9 +22,14 @@ export function kwh(value) {
   return `${new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 2, useGrouping: 'always' }).format(value)} kWh`;
 }
 
+/** The number of a zł/MWh price, for a stat that sets the unit in its own span. */
+export function zlPerMwhValue(value) {
+  return new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 0, useGrouping: 'always' }).format(value);
+}
+
 /** @param {number} value @returns {string} */
 export function zlPerMwh(value) {
-  return `${new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 0, useGrouping: 'always' }).format(value)} zł/MWh`;
+  return `${zlPerMwhValue(value)} zł/MWh`;
 }
 
 /** Plain number with a Polish decimal comma, e.g. 1.8 -> "1,8". */

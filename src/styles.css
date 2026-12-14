@@ -124,6 +124,15 @@ main {
   font-variant-numeric: tabular-nums;
 }
 
+/* A unit inside a figure: "1 840 zł/MWh" fits one line at phone width when the
+   unit is smaller than the number it belongs to. */
+.stat .unit {
+  font-size: 0.72em;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
 .stat-note {
   font-size: 0.78rem;
   color: var(--muted);
@@ -240,19 +249,40 @@ main {
   display: none;
 }
 
+/* A button that reads like a sentence is a 22 px tap target on a phone; this
+   one keeps the amber look of a link and the padding of a button. */
 .link-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   font: inherit;
-  font-size: 0.82rem;
+  font-size: 0.86rem;
   color: var(--amber-soft);
-  background: none;
-  border: none;
-  border-bottom: 1px dashed rgba(245, 158, 11, 0.5);
-  padding: 0 0 1px;
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  border-radius: 999px;
+  padding: 9px 16px;
   cursor: pointer;
 }
 
 .link-button:hover {
-  border-bottom-style: solid;
+  background: rgba(245, 158, 11, 0.16);
+}
+
+/* Keyboard focus has to be visible on a dark page. The chip is the control —
+   its radio is 13 px inside a 40 px pill — so the ring goes on the pill. */
+:where(a, button, select, summary, input):focus-visible {
+  outline: 2px solid var(--amber-soft);
+  outline-offset: 2px;
+}
+
+.chip input:focus-visible {
+  outline: none;
+}
+
+.chip:has(input:focus-visible) {
+  outline: 2px solid var(--amber-soft);
+  outline-offset: 2px;
 }
 
 /* `hidden` has to win over the layout rules below, or a control the card cannot
@@ -520,7 +550,9 @@ table.plan tbody th {
 
 /* The calculator shape: the answers and the report side by side, so a changed
    answer moves a visible number rather than one below the fold. Below 980 px
-   the two stack, form first. */
+   the two stack, and the report comes first: on a phone the product is the
+   number, and the form is what the number is computed from. The report is first
+   in the DOM for that reason, and the wide layout puts it back on the right. */
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -530,7 +562,66 @@ table.plan tbody th {
 @media (min-width: 980px) {
   .layout {
     grid-template-columns: minmax(320px, 360px) minmax(0, 1fr);
+    grid-template-areas: 'profile report';
     align-items: start;
+  }
+
+  #profile-card {
+    grid-area: profile;
+  }
+
+  #report-card {
+    grid-area: report;
+  }
+}
+
+/* What the report's number describes, under the assumption chip: the house the
+   answers build, without the defaults it does not use. */
+.household {
+  margin: 0 0 18px;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+/* The strip at the top of the form. On a phone the report is above the
+   questions, so this is the figure an answer moves — it follows the scroll
+   through the form and disappears with the card. On a wide screen the report is
+   beside the form, so the strip stays only as the live region a screen reader
+   hears when an answer changes. */
+.live-result {
+  position: sticky;
+  top: 8px;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 0 0 14px;
+  padding: 9px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(19, 26, 48, 0.97);
+  box-shadow: 0 12px 24px -18px #000;
+  font-size: 0.84rem;
+  color: #d5dcf5;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-result strong {
+  color: var(--text);
+}
+
+@media (min-width: 980px) {
+  .live-result {
+    position: static;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 
@@ -548,6 +639,15 @@ table.plan tbody th {
   padding: 0;
   margin: 0;
   min-width: 0;
+}
+
+/* The result strip floats over the form on a phone; a question scrolled to by a
+   keyboard focus has to land below it, not behind it. */
+@media (max-width: 979px) {
+  .question,
+  .chip input {
+    scroll-margin-top: 64px;
+  }
 }
 
 .question legend {
@@ -685,6 +785,21 @@ table.tariffs tbody th .badge {
 
 table.tariffs tr.row-current {
   background: rgba(52, 211, 153, 0.07);
+}
+
+/* The smallest phones still in use are 320 px wide, narrower than this table's
+   own minimum width: the badge moves under the tariff name and the figures lose
+   a size, which keeps every column without a sideways scroll. */
+@media (max-width: 360px) {
+  table.tariffs tbody th .badge {
+    display: block;
+    width: fit-content;
+    margin: 3px 0 0;
+  }
+
+  table.tariffs td.col-number {
+    font-size: 0.82rem;
+  }
 }
 
 .badge {
