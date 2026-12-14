@@ -26,12 +26,12 @@
  * be tested against the state that produced them instead of only against a
  * screenshot.
  *
- * **The 96-slot limit.** The card's hour labels are counted in 96ths of a day
- * (`slotLabel`), which is right for 363 days a year and wrong for the two when
- * the clocks change. A live day with 92 or 100 quarter-hours is therefore
- * refused by name (`CARD_SLOTS`) rather than drawn with labels an hour off; the
- * card falls back to the bundled day and says why. Threading the day's own
- * start instant through the labels is the fix, and `PLAN.md` carries it.
+ * **A local day is 92, 96 or 100 quarter-hours.** The card used to refuse a
+ * clock-change day because its hour labels counted 96ths of a day and would have
+ * been an hour off after the transition. `src/lib/dayclock.js` now reads the
+ * clock from the day's own start instant, and the appliance windows, the chart's
+ * grid and every sentence follow it, so a published day of 92 or 100 quarter-
+ * hours is drawn and planned like any other.
  */
 
 import { addDays, localClock, localDateKey, utcFromLocal } from './warsaw.js';
@@ -40,9 +40,6 @@ import { addDays, localClock, localDateKey, utcFromLocal } from './warsaw.js';
 export const SLOT_MINUTES = 15;
 
 const SLOT_MS = SLOT_MINUTES * 60_000;
-
-/** Quarter-hours the day card can label: its clock is 96ths of a local day. */
-export const CARD_SLOTS = 96;
 
 /** PSE's day-ahead price entity, the one the bundled price year also comes from. */
 export const PSE_PRICES_API = 'https://api.raporty.pse.pl/api/rce-pln';
@@ -157,7 +154,7 @@ export function readPublishedDay(body, dateKey) {
 }
 
 /**
- * @typedef {'pending'|'unpublished'|'unreachable'|'invalid'|'dst'|'chosen'} SampleReason
+ * @typedef {'pending'|'unpublished'|'unreachable'|'invalid'|'chosen'} SampleReason
  */
 
 /** Why the card is not on tomorrow's curve, in one clause each. */
@@ -166,7 +163,6 @@ const SAMPLE_REASON = {
   unpublished: 'PSE nie opublikowało jeszcze ceny na jutro, więc widzisz ostatnią dobę z obiema krzywymi.',
   unreachable: 'Ceny na jutro nie udało się pobrać (brak sieci?), więc widzisz ostatnią dobę z obiema krzywymi.',
   invalid: 'Odpowiedź PSE o cenie na jutro nie była kompletną dobą, więc widzisz ostatnią dobę z obiema krzywymi.',
-  dst: 'Jutro jest dniem zmiany czasu, a karta dnia liczy godziny w dobie 96 kwadransów, więc widzisz ostatnią dobę z obiema krzywymi.',
   chosen: 'Doba przykładowa: ostatnia, dla której mamy i cenę, i emisję.',
 };
 

@@ -77,6 +77,7 @@ export function carbonShadowPrice(t, { prices, carbon }) {
  * @param {number} [input.fuseKw]
  * @param {number[]|null} [input.baseline]
  * @param {number} [input.t]
+ * @param {import('./dayclock.js').DayClock|null} [input.clock] the day's own wall clock
  * @returns {{
  *   t: number,
  *   top: number,
@@ -86,10 +87,11 @@ export function carbonShadowPrice(t, { prices, carbon }) {
  *   cleanest: ReturnType<typeof planDay>,
  * }}
  */
-export function planTradeoff({ prices, carbon, appliances, fuseKw = Infinity, baseline = null, t = 0 }) {
+export function planTradeoff({ prices, carbon, appliances, fuseKw = Infinity, baseline = null, t = 0, clock = null }) {
   const top = carbonShadowPrice(1, { prices, carbon });
   const carbonPrice = t * top;
-  const planAt = (price) => planDay(prices, appliances, { fuseKw, baseline, carbon, carbonPrice: price });
+  const planAt = (price) =>
+    planDay(prices, appliances, { fuseKw, baseline, carbon, carbonPrice: price, clock });
 
   const cheapest = planAt(0);
   const cleanest = top === 0 ? cheapest : planAt(top);
@@ -106,12 +108,14 @@ export function planTradeoff({ prices, carbon, appliances, fuseKw = Infinity, ba
  *
  * The copy lives here rather than in the page so that the same sentence can be
  * printed by a test with a day that has a trade-off — the bundled day does not,
- * which is itself the finding.
+ * which is itself the finding. `label` is the day's own clock, because a slot
+ * index is a time only on a day that has 96 of them.
  *
  * @param {ReturnType<typeof planTradeoff>} trade
+ * @param {(slot: number) => string} [label]
  * @returns {string}
  */
-export function describeTradeoff(trade) {
+export function describeTradeoff(trade, label = slotLabel) {
   const at = num(Math.round(trade.carbonPrice * 100) / 100);
   const same = (a, b) => a.placements.every((placement, index) => placement.startSlot === b.placements[index].startSlot);
 
@@ -120,7 +124,7 @@ export function describeTradeoff(trade) {
   }
   if (same(trade.cheapest, trade.cleanest)) {
     const first = trade.cheapest.placements[0];
-    const hour = first === undefined ? '' : ` (${slotLabel(first.startSlot)})`;
+    const hour = first === undefined ? '' : ` (${label(first.startSlot)})`;
     return `Przy ${at} zł za kilogram CO₂ plan się nie zmienia: najtańsza godzina w oknie jest też najczystszą${hour}. W tej dobie nie ma czego sprzedać.`;
   }
   if (same(trade.plan, trade.cheapest)) {
@@ -133,7 +137,7 @@ export function describeTradeoff(trade) {
   trade.plan.placements.forEach((placement, index) => {
     const before = trade.cheapest.placements[index];
     if (placement.startSlot !== before.startSlot) {
-      changes.push(`${placement.name.toLowerCase()} o ${slotLabel(placement.startSlot)} zamiast ${slotLabel(before.startSlot)}`);
+      changes.push(`${placement.name.toLowerCase()} o ${label(placement.startSlot)} zamiast ${label(before.startSlot)}`);
     }
   });
   return `Przy ${at} zł za kilogram CO₂ plan się zmienia: ${changes.join(', ')}. To ${money(

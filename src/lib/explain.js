@@ -73,6 +73,7 @@ import { loadsFor } from './schedule.js';
  * @param {number[]|null} [input.carbon]       g CO2eq/kWh per slot
  * @param {number} [input.carbonPrice]         zł per kg CO2eq, the shadow price
  * @param {number} [input.slotMinutes]
+ * @param {import('./dayclock.js').DayClock|null} [input.clock] the day's own wall clock
  * @returns {{rows: WhyRow[], fuseKw: number}}
  */
 export function explainDayPlan({
@@ -85,6 +86,7 @@ export function explainDayPlan({
   carbon: intensity = null,
   carbonPrice = 0,
   slotMinutes = SLOT_MINUTES,
+  clock = null,
 }) {
   const n = prices.length;
   if (baseline !== null && baseline.length !== n) {
@@ -94,7 +96,7 @@ export function explainDayPlan({
     throw new Error(`${intensity.length} carbon values for ${n} slots`);
   }
 
-  const loads = new Map(loadsFor(appliances, slotMinutes).map((load) => [load.id, load]));
+  const loads = new Map(loadsFor(appliances, slotMinutes, clock).map((load) => [load.id, load]));
   const usual = new Map(naive.placements.map((placement) => [placement.id, placement]));
 
   const rows = planned.placements.map((placement) => {
@@ -203,14 +205,16 @@ export function explainDayPlan({
  * the alternative it beat — or the one the fuse took away.
  *
  * The copy lives here rather than in the page so a test can print it, and so the
- * panel cannot word the fuse differently from the search that obeyed it.
+ * panel cannot word the fuse differently from the search that obeyed it. `label`
+ * is the day's own clock, because a slot index is a time only on a uniform day.
  *
  * @param {WhyRow} row
+ * @param {(slot: number) => string} [label]
  * @returns {string}
  */
-export function describeRow(row) {
-  const start = slotLabel(row.startSlot);
-  const usual = slotLabel(row.usualSlot);
+export function describeRow(row, label = slotLabel) {
+  const start = label(row.startSlot);
+  const usual = label(row.usualSlot);
 
   if (row.startSlot === row.usualSlot) {
     return `O ${start} plan nie ma nic do zmiany: to zwykła godzina i zarazem najtańsza, która mieści się pod przyłączem.`;
@@ -224,7 +228,7 @@ export function describeRow(row) {
   const parts = [`${price}; ${cost}.`];
 
   if (row.blocked !== null) {
-    const at = slotLabel(row.blocked.slot);
+    const at = label(row.blocked.slot);
     const detour =
       row.blocked.gap < -0.005 ? `${money(-row.blocked.gap)} taniej` : row.blocked.gap > 0.005 ? `${money(row.blocked.gap)} drożej` : 'w tej samej cenie';
     if (row.blocked.by.length === 0) {
@@ -241,7 +245,7 @@ export function describeRow(row) {
       );
     }
   } else if (row.next !== null) {
-    const at = slotLabel(row.next.slot);
+    const at = label(row.next.slot);
     if (row.next.cost < row.cost - 0.005) {
       // The shadow price moved the cycle: the alternative is cheaper in złoty and
       // dirtier, and the slider is the reason the plan did not take it.

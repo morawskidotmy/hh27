@@ -1,6 +1,7 @@
 import { CURRENT_GROUPS, auditFor, fairnessFor, tariffName } from './lib/audit.js';
 import { calendarFor } from './lib/calendar.js';
 import { parseCarbonCsv } from './lib/carbon.js';
+import { dayClock } from './lib/dayclock.js';
 import { describeRow, explainDayPlan } from './lib/explain.js';
 import { backtest, dailyLoads, dayTypeOf, describeBacktest, describeForecast, forecastForDate } from './lib/forecast.js';
 import { carbon, kwh, money, num, zlPerMwh, zlPerMwhValue } from './lib/format.js';
@@ -8,12 +9,12 @@ import { parseLoadCsv } from './lib/load.js';
 import { FULL_YEAR_DAYS, MeterError, parseMeterCsv } from './lib/meter.js';
 import { billPlanYear } from './lib/plan-year.js';
 import { DEFAULT_ANSWERS, QUESTIONS, describeHousehold, profileFor, profileYear } from './lib/profile.js';
-import { SLOT_HOURS, priceStats, slotLabel } from './lib/prices.js';
+import { SLOT_HOURS, priceStats } from './lib/prices.js';
 import { scaleFor } from './lib/scale.js';
 import { APPLIANCES, NAIVE_TIMES, connectionKw, planDay as solveDayPlan, planFixed } from './lib/schedule.js';
 import { parsePriceCsv } from './lib/series.js';
 import { resolveTariffs } from './lib/tariff.js';
-import { CARD_SLOTS, DayError, describeDay, readPublishedDay, shortDate, tomorrowKey, tomorrowUrl } from './lib/tomorrow.js';
+import { DayError, describeDay, readPublishedDay, shortDate, tomorrowKey, tomorrowUrl } from './lib/tomorrow.js';
 import { carbonShadowPrice, describeTradeoff, planTradeoff, planYearTradeoff } from './lib/tradeoff.js';
 import { localDateKey } from './lib/warsaw.js';
 
@@ -70,6 +71,13 @@ const state = {
   carbonT: 0,
   /** The day on the card: {kind, date, startUtc, prices, carbon}. */
   day: null,
+  /**
+   * The clock of the day on the card (`src/lib/dayclock.js`): its own hour
+   * labels and the slot of every wall-clock time. Built with the day, because a
+   * published day is 92 or 100 quarter-hours when the clocks change and a slot
+   * index is not a time then.
+   */
+  clock: null,
   /** The bundled day, the only one that carries both of its curves. */
   sample: null,
   /** Tomorrow's published price curve, once PSE has answered. */
@@ -121,6 +129,7 @@ async function boot() {
     carbon: day.carbon,
   };
   state.day = state.sample;
+  state.clock = dayClock(state.sample.startUtc, state.sample.prices.length);
   state.prices = day.prices;
   state.stats = priceStats(day.prices);
   state.operatorId = Object.keys(tariffs.operators)[0] ?? 'tauron';
@@ -664,6 +673,7 @@ function renderDay() {
  */
 function showDay(day) {
   state.day = day;
+  state.clock = dayClock(day.startUtc, day.prices.length);
   state.prices = day.prices;
   state.stats = priceStats(day.prices);
   state.carbonT = 0;
@@ -690,15 +700,11 @@ async function refreshTomorrow() {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
     const day = readPublishedDay(await response.json(), date);
-    if (day.prices.length !== CARD_SLOTS) {
-      // A clock-change day: the card's hour labels count 96ths of a day, so it
-      // would draw 92 quarter-hours an hour off. Refuse by name, keep the pair.
-      state.liveState = 'dst';
-    } else {
-      state.live = { kind: 'live', date, startUtc: day.startUtc, prices: day.prices, carbon: null };
-      state.liveState = 'live';
-      if (state.dayChoice === 'auto') showDay(state.live);
-    }
+    // A clock-change day is 92 or 100 quarter-hours, and the card's clock comes
+    // from the day's own start instant, so it needs no special case here.
+    state.live = { kind: 'live', date, startUtc: day.startUtc, prices: day.prices, carbon: null };
+    state.liveState = 'live';
+    if (state.dayChoice === 'auto') showDay(state.live);
   } catch (error) {
     state.liveState =
       error instanceof DayError
@@ -716,6 +722,7 @@ function renderDayStats() {
   const s = state.stats;
   const co2 = state.day.carbon;
   const n = state.prices.length;
+  const hour = state.clock.label;
 
   // The unit is set smaller than the figure: "1 840 zł/MWh" is the widest stat
   // on the card, and at phone width it otherwise breaks after the number.
@@ -726,11 +733,11 @@ function renderDayStats() {
   const carbonStat =
     co2 === null
       ? ''
-      : `<div class="stat"><span class="stat-label">CO₂ z sieci</span><strong>${Math.round(Math.min(...co2))}–${Math.round(Math.max(...co2))}</strong><span class="stat-note">g/kWh, najczyściej o&nbsp;${slotLabel(co2.indexOf(Math.min(...co2)))}</span></div>`;
+      : `<div class="stat"><span class="stat-label">CO₂ z sieci</span><strong>${Math.round(Math.min(...co2))}–${Math.round(Math.max(...co2))}</strong><span class="stat-note">g/kWh, najczyściej o&nbsp;${hour(co2.indexOf(Math.min(...co2)))}</span></div>`;
 
   return `
-    <div class="stat"><span class="stat-label">Najtaniej</span>${price(s.min)}<span class="stat-note">o ${slotLabel(s.minSlot)}</span></div>
-    <div class="stat"><span class="stat-label">Najdrożej</span>${price(s.max)}<span class="stat-note">o ${slotLabel(s.maxSlot)}</span></div>
+    <div class="stat"><span class="stat-label">Najtaniej</span>${price(s.min)}<span class="stat-note">o ${hour(s.minSlot)}</span></div>
+    <div class="stat"><span class="stat-label">Najdrożej</span>${price(s.max)}<span class="stat-note">o ${hour(s.maxSlot)}</span></div>
     <div class="stat"><span class="stat-label">Średnio</span>${price(s.mean)}<span class="stat-note">z ${n} kwadransów</span></div>
     <div class="stat stat-accent"><span class="stat-label">Szczyt / dołek</span><strong>${num(Number((s.max / s.min).toFixed(1)))}×</strong><span class="stat-note">${zlPerMwh(s.min)} → ${zlPerMwh(s.max)}</span></div>
     ${carbonStat}
@@ -870,7 +877,12 @@ function planDay() {
  * year plan's fuse is: an export measures the appliances too, so adding the
  * plan's cycles to it would count the wash twice. The card says so.
  *
- * @returns {{key: string, days: import('./lib/forecast.js').LoadDay[], forecast: ReturnType<typeof forecastForDate>, score: ReturnType<typeof backtest>|null}}
+ * `dayForecast` is the same forecast on this day's own quarter-hours: a
+ * clock-change day has 92 or 100 of them, so the mean local day is sampled
+ * through the day's clock and the fuse, the sparkline and the sentence all use
+ * the day rather than the mean.
+ *
+ * @returns {{key: string, days: import('./lib/forecast.js').LoadDay[], dayForecast: ReturnType<typeof forecastForDate>, baselineKw: number[], score: ReturnType<typeof backtest>|null}}
  */
 function backgroundForDay() {
   const key = JSON.stringify([state.answers, state.day.date]);
@@ -878,11 +890,27 @@ function backgroundForDay() {
 
   const profile = profileFor({ ...state.answers, appliances: [], car: 'none' }, state.timeline);
   const days = dailyLoads(profile.kwhPerSlot, calendarFor(state.timeline));
+  const forecast = forecastForDate(days, planDay());
+  // The forecast is a mean local day of 96 quarter-hours; the fuse and the card
+  // need the quarter-hours this day actually has, so a clock-change day skips
+  // the hour it does not have and counts the one it has twice.
+  const kwhPerSlot = state.clock.sample(forecast.kwhPerSlot);
+  let peakSlot = 0;
+  for (let i = 1; i < kwhPerSlot.length; i++) if (kwhPerSlot[i] > kwhPerSlot[peakSlot]) peakSlot = i;
+  const dayForecast = {
+    ...forecast,
+    kwhPerSlot,
+    totalKwh: kwhPerSlot.reduce((sum, value) => sum + value, 0),
+    peakSlot,
+    peakKwh: kwhPerSlot[peakSlot],
+  };
+
   state.background = {
     key,
     days,
-    forecast: forecastForDate(days, planDay()),
+    dayForecast,
     score: null,
+    baselineKw: kwhPerSlot.map((value) => value / SLOT_HOURS),
   };
   return state.background;
 }
@@ -921,7 +949,7 @@ function forecastSparkline(kwhPerSlot) {
       }" />`;
     })
     .join('');
-  return `<svg viewBox="0 0 96 36" preserveAspectRatio="none" focusable="false">${bars}</svg>
+  return `<svg viewBox="0 0 ${kwhPerSlot.length} 36" preserveAspectRatio="none" focusable="false">${bars}</svg>
     <div class="forecast-hours" aria-hidden="true"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>`;
 }
 
@@ -931,13 +959,13 @@ function forecastSparkline(kwhPerSlot) {
  * reader can see what the model is worth rather than take its word.
  */
 function renderForecast() {
-  const { forecast, score } = backgroundForDay();
+  const { dayForecast, score } = backgroundForDay();
   const day = planDay();
   const national = state.loadForecast;
   const measured = score === null ? '' : describeBacktest(score, 'tła domu');
   refreshForecastScore();
 
-  const anchor = forecast.anchorDate;
+  const anchor = dayForecast.anchorDate;
   const country =
     national === null
       ? ''
@@ -948,9 +976,9 @@ function renderForecast() {
   el('forecast').innerHTML = `
     <h3 class="subhead">Prognoza tła domu</h3>
     <p class="forecast-line">
-      ${describeForecast(forecast, day.label)} Bez pralki, zmywarki i auta — to część doby, której plan nie przesuwa.
+      ${describeForecast(dayForecast, day.label, 15, state.clock.label)} Bez pralki, zmywarki i auta — to część doby, której plan nie przesuwa.
     </p>
-    <div class="forecast-shape" aria-hidden="true">${forecastSparkline(forecast.kwhPerSlot)}</div>
+    <div class="forecast-shape" aria-hidden="true">${forecastSparkline(dayForecast.kwhPerSlot)}</div>
     <p class="fineprint" id="forecast-error">${measured || 'Liczę błąd modelu na odłożonych dniach…'}</p>
     <details class="explain">
       <summary>Skąd ta prognoza i jak bardzo można jej wierzyć?</summary>
@@ -982,15 +1010,17 @@ function renderPlan() {
   const appliances = activeAppliances();
   const prices = state.prices;
   const carbonDay = state.day.carbon;
+  const clock = state.clock;
   const audit = state.audit;
   if (audit === null) return;
 
   const fuseKw = connectionKw(audit.answers);
   // The background the plan cannot move, in kW: the forecast for this day, not
-  // the year's mean day. `renderForecast` prints it and the error behind it.
-  const { forecast } = backgroundForDay();
-  const baseline = forecast.kwhPerSlot.map((value) => value / SLOT_HOURS);
-  const naive = planFixed(prices, NAIVE_TIMES, appliances, { baseline, carbon: carbonDay });
+  // the year's mean day, on the day's own clock. `renderForecast` prints it and
+  // the error behind it.
+  const { baselineKw } = backgroundForDay();
+  const baseline = baselineKw;
+  const naive = planFixed(prices, NAIVE_TIMES, appliances, { baseline, carbon: carbonDay, clock });
 
   el('empty').hidden = appliances.length > 0;
   if (appliances.length === 0) {
@@ -1013,15 +1043,16 @@ function renderPlan() {
           fuseKw,
           baseline,
           t: state.carbonT,
+          clock,
         });
   // A day with a price and no mix has one objective: the search then minimises
   // the bill alone, which is exactly what the card can defend.
-  const planned = trade === null ? solveDayPlan(prices, appliances, { fuseKw, baseline }) : trade.plan;
+  const planned = trade === null ? solveDayPlan(prices, appliances, { fuseKw, baseline, clock }) : trade.plan;
   state.lastNaive = naive;
   state.lastPlanned = planned;
 
   renderChart(naive, planned, appliances);
-  el('carbon-note').textContent = trade === null ? dayCopy().carbonNote ?? '' : describeTradeoff(trade);
+  el('carbon-note').textContent = trade === null ? dayCopy().carbonNote ?? '' : describeTradeoff(trade, clock.label);
 
   const why = audit.answers.car !== 'none' ? 'auto elektryczne wymaga 11 kW' : audit.answers.building === 'house' ? 'dom, 3×16 A' : 'mieszkanie, 1×25 A';
   el('fuse').textContent = `Przyłącze ${num(fuseKw)} kW (${why}). Cykle planuję razem z prognozowanym tłem domu pod tabelą.`;
@@ -1050,7 +1081,7 @@ function renderPlan() {
       (p) => `
       <tr>
         <th scope="row">${p.name}</th>
-        <td>${slotLabel(p.startSlot)}–${slotLabel((p.startSlot + p.slots) % prices.length)}</td>
+        <td>${clock.label(p.startSlot)}–${clock.label(p.startSlot + p.slots)}</td>
         <td class="col-energy">${kwh(p.kwh)}</td>
         <td>${money(p.cost)}</td>
         <td class="col-co2">${p.carbonKg === null ? '—' : carbon(p.carbonKg)}</td>
@@ -1076,6 +1107,7 @@ function renderPlan() {
     baseline,
     carbon: carbonDay,
     carbonPrice: trade === null ? 0 : trade.carbonPrice,
+    clock,
   });
   el('why').innerHTML = reasons.rows
     .map((row) => {
@@ -1086,10 +1118,10 @@ function renderPlan() {
       <li class="why-row">
         <div class="why-head">
           <strong>${row.name}</strong>
-          <span>${row.startSlot === row.usualSlot ? slotLabel(row.startSlot) : `${slotLabel(row.startSlot)} zamiast ${slotLabel(row.usualSlot)}`}</span>
+          <span>${row.startSlot === row.usualSlot ? clock.label(row.startSlot) : `${clock.label(row.startSlot)} zamiast ${clock.label(row.usualSlot)}`}</span>
           <em class="${row.saving < -0.005 ? 'is-cost' : ''}">${change}</em>
         </div>
-        <p>${describeRow(row)}</p>
+        <p>${describeRow(row, clock.label)}</p>
       </li>`;
     })
     .join('');
@@ -1414,11 +1446,20 @@ function renderChart(naive, planned, appliances) {
     .map((p) => band(p.startSlot, p.slots, applianceColor(p.id), 0.2))
     .join('');
 
+  // The grid follows the day's own clock: on a clock-change day 06:00 is not
+  // slot 24, and 02:00 on the spring-forward day does not exist at all, so a
+  // tick whose hour the day does not have is dropped rather than drawn a column
+  // away from where it belongs.
+  const clock = state.clock;
   const tickHours = width < 560 ? [0, 6, 12, 18] : [0, 3, 6, 9, 12, 15, 18, 21];
-  const ticks = tickHours.map((h) => {
-    const i = h * 4;
-    return `<g><line class="grid" x1="${x(i).toFixed(1)}" y1="${pad.top}" x2="${x(i).toFixed(1)}" y2="${pad.top + plotH}" />
-      <text class="axis" x="${x(i).toFixed(1)}" y="${height - 8}" text-anchor="middle">${String(h).padStart(2, '0')}:00</text></g>`;
+  const ticks = tickHours.flatMap((h) => {
+    const hour = `${String(h).padStart(2, '0')}:00`;
+    const i = clock.slotAt(hour);
+    if (i >= n || clock.label(i) !== hour) return [];
+    return [
+      `<g><line class="grid" x1="${x(i).toFixed(1)}" y1="${pad.top}" x2="${x(i).toFixed(1)}" y2="${pad.top + plotH}" />
+      <text class="axis" x="${x(i).toFixed(1)}" y="${height - 8}" text-anchor="middle">${hour}</text></g>`,
+    ];
   });
 
   const yTicks = [lo, (lo + hi) / 2, hi].map(

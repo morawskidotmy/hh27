@@ -98,15 +98,21 @@ export function loadShape(appliance, slotMinutes = SLOT_MINUTES) {
 /**
  * The slots an appliance may run in, as the scheduler takes them.
  *
+ * `clock` is the day's own wall clock (`src/lib/dayclock.js`), and it is what
+ * makes the window a time rather than an index: on the spring-forward day the
+ * wash's 06:00 is slot 20, not slot 24, and the car's 07:00 is slot 24, not 28.
+ * Without it the arithmetic is the uniform 96-slot day the bundled data uses.
+ *
  * @param {Appliance} appliance
  * @param {number} [slotMinutes]
+ * @param {import('./dayclock.js').DayClock|null} [clock]
  * @returns {{slots: number, earliestSlot: number, latestEndSlot: number, cyclic: boolean}}
  */
-export function loadWindow(appliance, slotMinutes = SLOT_MINUTES) {
+export function loadWindow(appliance, slotMinutes = SLOT_MINUTES, clock = null) {
   const slots = Math.round(appliance.minutes / slotMinutes);
-  const earliestSlot = slotOfTime(appliance.earliest, slotMinutes);
-  const latestSlot = slotOfTime(appliance.latest, slotMinutes);
-  const daySlots = Math.round((24 * 60) / slotMinutes);
+  const earliestSlot = clock === null ? slotOfTime(appliance.earliest, slotMinutes) : clock.slotAt(appliance.earliest);
+  const latestSlot = clock === null ? slotOfTime(appliance.latest, slotMinutes) : clock.slotAt(appliance.latest);
+  const daySlots = clock === null ? Math.round((24 * 60) / slotMinutes) : clock.slots;
 
   // A window whose deadline is earlier on the clock than its start wraps past
   // midnight, like an electric car that can charge from 17:00 until 07:00.
@@ -386,11 +392,12 @@ function peakOf(values) {
  *
  * @param {Appliance[]} appliances
  * @param {number} [slotMinutes]
+ * @param {import('./dayclock.js').DayClock|null} [clock] the day's own clock
  * @returns {Load[]}
  */
-export function loadsFor(appliances, slotMinutes = SLOT_MINUTES) {
+export function loadsFor(appliances, slotMinutes = SLOT_MINUTES, clock = null) {
   return appliances.map((appliance) => {
-    const window = loadWindow(appliance, slotMinutes);
+    const window = loadWindow(appliance, slotMinutes, clock);
     return {
       id: appliance.id,
       name: appliance.name,
@@ -405,15 +412,18 @@ export function loadsFor(appliances, slotMinutes = SLOT_MINUTES) {
 /**
  * The cheapest feasible plan for a day, with the household's fuse.
  *
+ * `clock` is the day's own wall clock, and it is optional: the bundled day is a
+ * uniform 24 hours and needs none, a published day that changes the clocks does.
+ *
  * @param {number[]} prices
  * @param {Appliance[]} [appliances]
- * @param {{fuseKw?: number, baseline?: number[]|null, slotMinutes?: number, carbon?: number[]|null, carbonPrice?: number}} [options]
+ * @param {{fuseKw?: number, baseline?: number[]|null, slotMinutes?: number, carbon?: number[]|null, carbonPrice?: number, clock?: import('./dayclock.js').DayClock|null}} [options]
  * @returns {{placements: Placement[], cost: number, kwh: number, peakKw: number, carbonKg: number|null, feasible: boolean}}
  */
 export function planDay(prices, appliances = APPLIANCES, options = {}) {
   return schedule({
     prices,
-    loads: loadsFor(appliances, options.slotMinutes ?? SLOT_MINUTES),
+    loads: loadsFor(appliances, options.slotMinutes ?? SLOT_MINUTES, options.clock ?? null),
     fuseKw: options.fuseKw ?? Infinity,
     baseline: options.baseline ?? null,
     slotMinutes: options.slotMinutes ?? SLOT_MINUTES,
@@ -431,11 +441,12 @@ export function planDay(prices, appliances = APPLIANCES, options = {}) {
  * @param {number[]} prices
  * @param {Record<string, string>} times appliance id -> "HH:MM"
  * @param {Appliance[]} [appliances]
- * @param {{baseline?: number[]|null, slotMinutes?: number, carbon?: number[]|null}} [options]
+ * @param {{baseline?: number[]|null, slotMinutes?: number, carbon?: number[]|null, clock?: import('./dayclock.js').DayClock|null}} [options]
  * @returns {{placements: Placement[], cost: number, kwh: number, peakKw: number, carbonKg: number|null, feasible: boolean}}
  */
 export function planFixed(prices, times, appliances = APPLIANCES, options = {}) {
   const slotMinutes = options.slotMinutes ?? SLOT_MINUTES;
+  const clock = options.clock ?? null;
   const baseline = options.baseline ?? null;
   const carbon = options.carbon ?? null;
   const n = prices.length;
@@ -445,7 +456,8 @@ export function planFixed(prices, times, appliances = APPLIANCES, options = {}) 
 
   const placements = appliances.map((appliance) => {
     const shape = loadShape(appliance, slotMinutes);
-    const startSlot = slotOfTime(times[appliance.id] ?? appliance.earliest, slotMinutes);
+    const hhmm = times[appliance.id] ?? appliance.earliest;
+    const startSlot = clock === null ? slotOfTime(hhmm, slotMinutes) : clock.slotAt(hhmm);
     let cost = 0;
     let kwh = 0;
     let peakKw = 0;
@@ -488,11 +500,12 @@ export function planFixed(prices, times, appliances = APPLIANCES, options = {}) 
  *
  * @param {Placement[]} placements
  * @param {Appliance[]} appliances
- * @param {{baseline?: number[]|null, fuseKw?: number, slotMinutes?: number, slots?: number}} [options]
+ * @param {{baseline?: number[]|null, fuseKw?: number, slotMinutes?: number, slots?: number, clock?: import('./dayclock.js').DayClock|null}} [options]
  * @returns {{deadline: number, capacity: number, peakKw: number}}
  */
 export function checkPlan(placements, appliances, options = {}) {
   const slotMinutes = options.slotMinutes ?? SLOT_MINUTES;
+  const clock = options.clock ?? null;
   const fuseKw = options.fuseKw ?? Infinity;
   const baseline = options.baseline ?? null;
   const n = baseline?.length ?? options.slots;
@@ -504,7 +517,7 @@ export function checkPlan(placements, appliances, options = {}) {
   for (const placement of placements) {
     const appliance = appliances.find((candidate) => candidate.id === placement.id);
     if (appliance === undefined) throw new Error(`unknown appliance ${placement.id}`);
-    const window = loadWindow(appliance, slotMinutes);
+    const window = loadWindow(appliance, slotMinutes, clock);
     const span = window.cyclic ? (window.latestEndSlot - window.earliestSlot + n) % n : window.latestEndSlot - window.earliestSlot;
     const offset = (placement.startSlot - window.earliestSlot + n) % n;
     if (offset + placement.slots > span) deadline++;

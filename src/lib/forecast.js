@@ -453,14 +453,20 @@ export function clockOfSlot(slot, stepMinutes = 15) {
 /**
  * The forecast as one Polish sentence, for the page and the terminal.
  *
+ * `hourOf` is the day's own clock when the day is not a uniform 24 hours: the
+ * peak of a 92-quarter-hour day stands an hour later on the wall clock than its
+ * slot index suggests.
+ *
  * @param {DayForecast} forecast
  * @param {string} label what the day is called, e.g. "niedzielę 13 grudnia"
  * @param {number} [stepMinutes]
+ * @param {((slot: number) => string)|null} [hourOf]
  * @returns {string}
  */
-export function describeForecast(forecast, label, stepMinutes = 15) {
+export function describeForecast(forecast, label, stepMinutes = 15, hourOf = null) {
   const peakKw = forecast.peakKwh / (stepMinutes / 60);
-  return `Tło domu na ${label}: ${kwh(forecast.totalKwh)}, szczyt ${num(peakKw)} kW o ${clockOfSlot(forecast.peakSlot, stepMinutes)}.`;
+  const at = hourOf === null ? clockOfSlot(forecast.peakSlot, stepMinutes) : hourOf(forecast.peakSlot);
+  return `Tło domu na ${label}: ${kwh(forecast.totalKwh)}, szczyt ${num(peakKw)} kW o ${at}.`;
 }
 
 /**
