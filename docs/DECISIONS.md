@@ -575,3 +575,38 @@ that window sees the previous version.
 can break, for a deployment that needs no transformation. *Netlify, Cloudflare Pages or Vercel*
 — another account, another vendor and a build step, for the same files. *A custom domain* —
 it buys nothing a jury can see.
+
+## 2026-12-14 — The scale view measures the relief, not the record peak
+
+**Decision.** `src/lib/scale.js` multiplies the household's own year plan by 1 000, 10 000 or
+100 000 and subtracts it from the bundled PSE load year slot by slot. The headline is the
+**biggest momentary relief** — the quarter-hour of the year in which those plans take the most
+load off the grid — read against the mean load the country draws at that time of day. The
+record evening of the year is reported next to it with what the plans do there.
+
+**Why.** The obvious number — how much lower the national peak becomes — is zero for every
+household we model, and not because the plans are worthless. The record evening of 2025 peaked
+at **17:00** (25 211 MW on 24 November) and the household's cycles run at 18:00-20:00, so
+subtracting its load from the record slot is subtracting nothing and calling it a saving. The
+annual mean evening profile peaks at **19:30**, which is exactly where the wash is; the typical
+evening, not the record, is the one a household can affect. So the view reports the relief at
+its own maximum (203 MW for a hundred thousand flats of four, 923 MW with a car) against the
+mean load at that hour (20 221 MW), and states in the same card that the record stays
+untouched. That is the honest version of the concept's "what a thousand households removes from
+the evening peak", and it teaches something the pitch needs anyway: whether a shift helps
+depends on *when in the evening* the load was.
+
+**Rejected.** *The drop of the record peak* — zero, and it would look like a broken control.
+*A percentile of the evening loads* — a defensible capacity-planning number that nobody can
+check against a bill or a chart. *Scaling the national curve by the household's share of all
+15 million* — that assumes the country is made of this household, which is the fantasy the
+fairness panel exists to avoid. *A chart of the relief* — 203 MW on a 20 000 MW curve is a
+tenth of a millimetre; the number is the picture. *A count the user types* — three stops cover
+a village, a town and a city, and a free number invites 15 million households with a heat pump.
+
+**Cost.** The relief is a simulation of one household type repeated: the rest of the country
+stays where it is, and at a hundred thousand households the night's price and carbon would move
+too, which the card says. The peak of the relief is the household's own overlap — the wash and
+the dishwasher at 20:00 — so the headline is about the moment these households draw most, not
+about the system's worst quarter-hour; the note under the card names the record so the two are
+never confused.

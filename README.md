@@ -28,7 +28,7 @@ npm run dev     # http://localhost:5173
 ## Test it
 
 ```bash
-npm test        # node --test, 140 tests, a few seconds
+npm test        # node --test, 146 tests, a few seconds
 npm run audit   # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
 npm run plan    # a year of cycles placed under a deadline and the household's fuse
@@ -104,6 +104,15 @@ prices that year under every tariff of the operator the household is on:
   moves 2 540 kWh, saves **979,01 zł** on G12w and **949,95 zł** on the dynamic contract (91% of
   its premium), and stops the usual evening from breaking its own 11 kW connection in 6
   quarter-hours of the year. On a flat tariff the plan is worth nothing, which is the point;
+- **the scale view**: the same plan repeated across the country, on the real national load curve.
+  A hundred thousand flats of four take **203 MW** off the grid at 20:00, when the wash and the
+  dishwasher overlap, against the **20 221 MW** the country draws at that time of day on average —
+  **1,0%** — and move **34,4 GWh** out of the 17:00–21:00 window in a year, 344 kWh each. With an
+  electric car in the answers the same hundred thousand households take **923 MW**, **4,6%**. The
+  card also reports what it does *not* do: the record evening of 2025 peaked at 17:00
+  (25 211 MW), before these households draw anything, and stays untouched. Three counts — a
+  thousand, ten thousand, a hundred thousand — and the note that this is a simulation, because a
+  shift that large would move the night's price and carbon too;
 - **eight answers become a year of quarter-hours**: `src/lib/profile.js` builds the 35 040
   values `billFor` takes from the questionnaire — people, flat or house, how it heats and
   heats water, whether it cooks on electricity, which appliances run, the car and the panels
@@ -130,8 +139,8 @@ It is a working calculator with three gaps left in the open: the consumption yea
 rather than a meter reading — the CSV import in `PLAN.md` is the fix; the plan runs on the
 published day-ahead curve, not on a forecast of tomorrow's; and the dynamic contract is priced
 on the household's current distribution group, because the G14dynamic zones come from a compass
-PSE publishes a day ahead and that history is not bundled. The forecast, the złoty/CO₂ slider
-and the scale view are next; `PLAN.md` is the order they happen in.
+PSE publishes a day ahead and that history is not bundled. The forecast and the złoty/CO₂ slider
+are next; `PLAN.md` is the order they happen in.
 
 ## Layout
 
@@ -144,6 +153,7 @@ src/lib/load.js       the national load year, same codec under its own column
 src/lib/carbon.js     the fuel factors, the method, and one quarter-hour's intensity
 src/lib/schedule.js   cycles, windows, the fuse, and an exact constrained search
 src/lib/plan-year.js  365 days of cycles at the usual times and at the planned ones
+src/lib/scale.js      the same plan in a thousand households, on the national load curve
 src/lib/profile.js    the eight questions, and a year of quarter-hours from them
 src/lib/calendar.js   the local calendar of a timeline, once, for every slot
 src/lib/tariff.js     zones, holidays, and a year of quarter-hours as a bill

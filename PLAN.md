@@ -14,13 +14,15 @@ built from them, a report that prices that year under every tariff of the operat
 household is on — including the dynamic contract, which follows the exchange instead of a
 price list — names the cheapest, and says what the switch is worth. Under the report, the
 same page places a wash, a dishwasher and a car on a real PSE day, under the household's own
-fuse, and states what a year of that plan is worth. The whole of 2025 is bundled three times,
-slot for slot on the same 35 040 quarter-hours: 239 kB of day-ahead prices, 309 kB of national
-load and 242 kB of grid carbon intensity, each with a script that rebuilds it and a test that
-pins it. 140 tests pass with no install step, in a few seconds.
+fuse, states what a year of that plan is worth, and multiplies it by a thousand, ten thousand
+or a hundred thousand households on the real national load curve. The whole of 2025 is bundled
+three times, slot for slot on the same 35 040 quarter-hours: 239 kB of day-ahead prices, 309 kB
+of national load and 242 kB of grid carbon intensity, each with a script that rebuilds it and a
+test that pins it. 146 tests pass with no install step, in a few seconds. The page is live at
+<https://morawskidotmy.github.io/hh27/>.
 
 ```bash
-npm test              # 140 tests, node --test
+npm test              # 146 tests, node --test
 npm run dev           # http://localhost:5173
 npm run audit         # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
@@ -172,7 +174,7 @@ they part.
 ## Phase 5 — the submission
 
 - [ ] Design pass — one screen that reads on a 390 px phone, checked by screenshot at 390 and 1100 px
-- [ ] Scale view — N households times the measured peak reduction, using the real load curve
+- [x] Scale view — `src/lib/scale.js` multiplies the household's own year plan by 1 000, 10 000 or 100 000 and subtracts it from the bundled PSE load year, slot for slot. A hundred thousand flats of four take **203 MW** off the grid at 20:00, when the wash and the dishwasher overlap, against the **20 221 MW** the country draws at that time of day on average — **1,0%** — and move **34,4 GWh** out of the 17:00–21:00 window in the year, 344 kWh each; the heat-pump house with a car takes **923 MW**, **4,6%**, because 7,2 kW of charger leaves the evening. The card also reports what the number is not: the record evening of 2025 peaked at **17:00** (25 211 MW), before these households draw anything, so subtracting their load there would be subtracting zero; the annual mean evening profile peaks at **19:30**, which is where the wash is. `test/scale.test.js` derives the arithmetic on a hand-built day (a thousand households moving 1 kW is 1 MW and 1 MWh), pins the bundled numbers, and checks that the relief scales exactly with the count and that nothing appears from nowhere
 - [x] Deploy to GitHub Pages at a public address and put the link in the README — <https://morawskidotmy.github.io/hh27/>, served from `main` at the repository root with no build step, all eight files the page fetches answer 200 from the live host, and the address is in `README.md`
 - [ ] Record the five-minute demo following the script in `CONCEPT.md`
 - [ ] Fill in the submission form: repository link, description, app link, and the ten-minute install note
