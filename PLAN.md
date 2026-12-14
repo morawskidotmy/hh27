@@ -265,6 +265,10 @@ they part.
 
 ## Open questions
 
+- Evaluate time prediction models as an additional way to improve forecasts, especially
+  next-day electricity prices and household load. Compare candidate models against the
+  existing persistence and seasonal-naive baselines, and keep only a model that improves
+  measurable forecast accuracy without becoming harder to explain.
 - The forecast's level is a straight line through the last week, so a cold snap is a week late in
   the background the fuse sees. A weather term would need a bundled temperature series, and no
   public keyless one at hourly resolution is in the package yet; the card's error is the honest
