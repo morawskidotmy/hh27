@@ -712,8 +712,8 @@ needs two hours and the hours a cycle can take are mostly cheap and clean togeth
 are in the interface, and the sentence under the slider says which one applies.
 
 **Rejected.** *A lexicographic "carbon first" mode at the far end* — it would make "najczyściej"
-literally true, and it costs a second comparator inside the search for 0,9 kg a year: ten times
-the top price buys 0,9 kg for 7,4 zł, a hundred times buys 0,02 kg more, so the slider stops
+literally true, and it costs a second comparator inside the search for 0,8 kg a year: ten times
+the top price buys 0,84 kg for 7,4 zł, a hundred times buys 0,02 kg more, so the slider stops
 where the next gram stops being worth its price and the test states the residual instead of
 hiding it. *A fixed price of carbon, such as the EU ETS's ~300 zł/t* — 0,3 zł/kg moves nothing on
 either bundled series, and a household does not buy permits; the number would be a policy

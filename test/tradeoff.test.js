@@ -147,8 +147,8 @@ test('a year of following the money already follows most of the carbon', () => {
   assert.ok(Math.abs(trade.carbonPrice - 3.9297) < 0.001, `the year's shadow price was ${trade.carbonPrice}`);
 
   // The evening's cycles emit 271,7 kg; the cheapest plan 203,7 kg; the cleanest
-  // 197,4 kg. The slider buys the last 6,3 kg for 4,92 zł a year, which is 9% of
-  // what moving the cycles at all is worth in money.
+  // 197,4 kg. The slider buys the last 6,3 kg for 4,92 zł a year, which is 3% of
+  // the 166,73 zł that moving the cycles at all is worth in money.
   assert.ok(Math.abs(trade.cheapest.naive.carbonKg - 271.7) < 0.1, `naive ${trade.cheapest.naive.carbonKg}`);
   assert.ok(Math.abs(trade.cheapest.planned.carbonKg - 203.7) < 0.1, `cheapest ${trade.cheapest.planned.carbonKg}`);
   assert.ok(Math.abs(trade.cleanest.planned.carbonKg - 197.4) < 0.1, `cleanest ${trade.cleanest.planned.carbonKg}`);
@@ -165,7 +165,7 @@ test('a year of following the money already follows most of the carbon', () => {
   }
 
   // The claim the card makes in one sentence: moving the cycles is worth 167 zł
-  // and 68 kg, and the last 3% of the grams costs 4,92 zł.
+  // and 68 kg, and the last 9% of those grams costs 4,92 zł.
   const captured = (trade.cheapest.naive.carbonKg - trade.cheapest.planned.carbonKg) /
     (trade.cheapest.naive.carbonKg - trade.cleanest.planned.carbonKg);
   assert.ok(captured > 0.9, `the money-first plan captured ${(captured * 100).toFixed(1)}% of the carbon`);
