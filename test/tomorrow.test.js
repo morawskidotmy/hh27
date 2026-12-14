@@ -4,8 +4,10 @@ import { test } from 'node:test';
 
 import {
   DayError,
+  compassUrl,
   describeDay,
   dateLabel,
+  readPublishedCompass,
   readPublishedDay,
   shortDate,
   slotsInDay,
@@ -48,6 +50,27 @@ function pseBody(dateKey, prices) {
 }
 
 const ascending = (n, from = 400) => Array.from({ length: n }, (_, i) => from + i);
+
+/**
+ * PSE's compass answer for one local day: one row per **hour**, and here
+ * `dtime_utc` marks the start of the hour — the opposite of the price entity,
+ * which is exactly the confusion the reader has to survive.
+ */
+function compassBody(dateKey, classes) {
+  const startUtc = utcFromLocal(dateKey);
+  const hours = classes.length / 4;
+  return {
+    value: Array.from({ length: hours }, (_, hour) => ({
+      dtime: '',
+      dtime_utc: pseStamp(startUtc + hour * 4 * SLOT_MS),
+      is_active: true,
+      usage_fcst: classes[hour * 4],
+      business_date: dateKey,
+      publication_ts: '2026-12-14 18:00:00.000',
+      valid_from_ts: '2026-12-14 18:00:00.000',
+    })),
+  };
+}
 
 test('tomorrow is the next local date, not the next UTC date', () => {
   // 23:30 in Warsaw on 14 December is still 22:30 UTC, so a UTC clock would
@@ -156,6 +179,94 @@ test('the bundled day is a whole local day, which is what the live path requires
   assert.equal(day.carbon.length, day.prices.length);
 });
 
+test('the compass is hourly, and each hour covers its four quarter-hours', () => {
+  const classes = new Array(96).fill(1);
+  for (let i = 24; i < 28; i++) classes[i] = 2;
+  const read = readPublishedCompass(compassBody('2026-12-15', classes), '2026-12-15');
+
+  assert.equal(read.startUtc, utcFromLocal('2026-12-15'));
+  assert.deepEqual(read.classes, classes);
+  assert.equal(read.classes.length, slotsInDay('2026-12-15'));
+});
+
+test('the compass request keeps only the settled rows PSE marks active', () => {
+  const url = compassUrl('2026-12-15');
+  assert.match(url, /^https:\/\/api\.raporty\.pse\.pl\/api\/pdgsz\?\$filter=/);
+  assert.match(decodeURIComponent(url), /business_date eq '2026-12-15'/);
+  assert.match(decodeURIComponent(url), /is_active eq true/);
+});
+
+test('a republished hour keeps the latest class, and an inactive row is not a class', () => {
+  const classes = new Array(96).fill(1);
+  classes[24] = 0; // 06:00 settled as S1 in the first publication
+  const body = compassBody('2026-12-15', classes);
+  const startUtc = utcFromLocal('2026-12-15');
+  const hour6 = pseStamp(startUtc + 6 * 4 * SLOT_MS);
+
+  // Listed out of order on purpose: the later publication is first in the body,
+  // so a reader that kept the last row it saw would answer S3 instead of S2.
+  body.value.push(
+    { ...body.value[6], dtime_utc: hour6, usage_fcst: 1, publication_ts: '2026-12-14 18:30:00.000' },
+    { ...body.value[6], dtime_utc: hour6, usage_fcst: 2, publication_ts: '2026-12-14 17:00:00.000' },
+    { ...body.value[6], dtime_utc: hour6, usage_fcst: 3, is_active: false, publication_ts: '2026-12-14 19:00:00.000' },
+  );
+
+  const read = readPublishedCompass(body, '2026-12-15');
+  assert.deepEqual(read.classes.slice(24, 28), [1, 1, 1, 1]);
+  // ...and the hour PSE never revised is untouched.
+  assert.deepEqual(read.classes.slice(28, 32), [1, 1, 1, 1]);
+});
+
+test('a compass day that is missing an hour is refused rather than filled', () => {
+  const classes = new Array(96).fill(1);
+  const complete = compassBody('2026-12-15', classes);
+
+  const short = compassBody('2026-12-15', classes);
+  short.value.splice(7, 1);
+
+  const foreign = compassBody('2026-12-15', classes);
+  foreign.value[9] = { ...foreign.value[9], business_date: '2026-12-16' };
+
+  const unknown = compassBody('2026-12-15', classes);
+  unknown.value[4] = { ...unknown.value[4], usage_fcst: 7 };
+
+  const brokenStamp = compassBody('2026-12-15', classes);
+  brokenStamp.value[2] = { ...brokenStamp.value[2], dtime_utc: 'południe' };
+
+  for (const [name, body] of Object.entries({ short, foreign, unknown, brokenStamp })) {
+    assert.throws(
+      () => readPublishedCompass(body, '2026-12-15'),
+      (error) => error instanceof DayError && error.reason === 'incomplete',
+      `${name} should be refused`,
+    );
+  }
+
+  assert.equal(readPublishedCompass(complete, '2026-12-15').classes.length, 96);
+  assert.throws(
+    () => readPublishedCompass({ value: [] }, '2026-12-16'),
+    (error) => error instanceof DayError && error.reason === 'unpublished',
+  );
+  // A body with rows but none of them active is not a settled day either.
+  const inactive = compassBody('2026-12-15', classes);
+  for (const row of inactive.value) row.is_active = false;
+  assert.throws(
+    () => readPublishedCompass(inactive, '2026-12-15'),
+    (error) => error instanceof DayError && error.reason === 'unpublished',
+  );
+});
+
+test('the compass follows a clock-change day to its own length', () => {
+  // 29 March 2026 is 92 quarter-hours and 25 October is 100, so the compass has
+  // 23 and 25 hours; a reader that assumed 24 would fill the wrong slots.
+  for (const [dateKey, slots] of [['2026-03-29', 92], ['2026-10-25', 100]]) {
+    const classes = new Array(slots).fill(1);
+    for (let i = slots - 8; i < slots; i++) classes[i] = 2;
+    const read = readPublishedCompass(compassBody(dateKey, classes), dateKey);
+    assert.equal(read.classes.length, slots);
+    assert.deepEqual(read.classes, classes);
+  }
+});
+
 test('a date reads as a Polish phrase in the accusative', () => {
   assert.equal(dateLabel('2026-12-13'), 'niedzielę 13 grudnia 2026');
   assert.equal(dateLabel('2026-12-15'), 'wtorek 15 grudnia 2026');
@@ -168,7 +279,7 @@ test('the live day names the published curve and the forecast beside it', () => 
   const copy = describeDay({ kind: 'live', date: '2026-12-15', now });
 
   assert.equal(copy.heading, 'Plan na jutro');
-  assert.match(copy.source, /krzywa PSE \(rynek dnia następnego\) opublikowana na wtorek 15 grudnia 2026/);
+  assert.match(copy.source, /Cena rynkowa: krzywa PSE \(rynek dnia następnego\) opublikowana na wtorek 15 grudnia 2026/);
   assert.match(copy.source, new RegExp(`pobrana dziś o ${localClock(now)}`));
   assert.match(copy.source, /Zużycie domu: prognoza modelu/);
   // Tomorrow has no measured mix, and the slider says why instead of drawing one.
@@ -192,7 +303,7 @@ test('the sample day says why it is there and what both of its curves are', () =
     const copy = describeDay({ kind: 'sample', date: '2026-12-13', now, reason });
     assert.equal(copy.heading, 'Plan na dzień');
     assert.equal(copy.carbonNote, null);
-    assert.match(copy.source, /Cena: krzywa PSE \(rynek dnia następnego\) na niedzielę 13 grudnia 2026/);
+    assert.match(copy.source, /Cena rynkowa: krzywa PSE \(rynek dnia następnego\) na niedzielę 13 grudnia 2026/);
     assert.match(copy.source, /Zużycie domu: prognoza modelu/);
     assert.match(copy.source, /Emisja: rzeczywisty miks wytwórczy/);
     assert.match(copy.source, /energy-charts\.info/);

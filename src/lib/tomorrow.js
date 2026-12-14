@@ -34,6 +34,7 @@
  * hours is drawn and planned like any other.
  */
 
+import { COMPASS_CLASSES } from './compass.js';
 import { addDays, localClock, localDateKey, utcFromLocal } from './warsaw.js';
 
 /** Minutes in one slot of the Polish day-ahead market. */
@@ -41,8 +42,18 @@ export const SLOT_MINUTES = 15;
 
 const SLOT_MS = SLOT_MINUTES * 60_000;
 
-/** PSE's day-ahead price entity, the one the bundled price year also comes from. */
+/**
+ * PSE's day-ahead price entity, the one the bundled price year also comes from.
+ */
 export const PSE_PRICES_API = 'https://api.raporty.pse.pl/api/rce-pln';
+
+/**
+ * PSE's Energetyczny Kompas, the class of every hour, which is the network zone
+ * schedule of G14dynamic. It is published for the next local day as well, from
+ * the same host and with the same cross-origin permission as the price, so the
+ * day card can price a compass tariff for tomorrow instead of a fixed day.
+ */
+export const PSE_COMPASS_API = 'https://api.raporty.pse.pl/api/pdgsz';
 
 /**
  * A day we cannot draw, with the reason the card prints.
@@ -154,6 +165,86 @@ export function readPublishedDay(body, dateKey) {
 }
 
 /**
+ * The request the card makes for one day's compass. The query keeps only the
+ * rows PSE marks active, which is what the distribution operator settles on.
+ *
+ * @param {string} dateKey "YYYY-MM-DD"
+ * @returns {string}
+ */
+export function compassUrl(dateKey) {
+  return `${PSE_COMPASS_API}?$filter=${encodeURIComponent(`business_date eq '${dateKey}' and is_active eq true`)}`;
+}
+
+/**
+ * Read PSE's compass answer for one day into one class per quarter-hour.
+ *
+ * The compass is **hourly** and `dtime_utc` marks the *start* of the hour here,
+ * unlike the 15-minute price and load entities where it marks the end of the
+ * period — the two conventions are easy to confuse, so the arithmetic below is
+ * the one `scripts/fetch-compass.mjs` uses for the bundled year. Each hour
+ * covers four quarter-hours, and PSE republishes an hour as the system moves, so
+ * where two active rows carry the same hour the later publication wins.
+ *
+ * A day with a missing hour is refused rather than filled: a repeated class
+ * would price a quarter-hour at a rate the operator never charged, and the card
+ * would show a plan built on it.
+ *
+ * @param {unknown} body the parsed JSON of `compassUrl(dateKey)`
+ * @param {string} dateKey "YYYY-MM-DD"
+ * @returns {{date: string, startUtc: number, classes: number[]}}
+ */
+export function readPublishedCompass(body, dateKey) {
+  const rows = Array.isArray(/** @type {any} */ (body)?.value) ? /** @type {any} */ (body).value : [];
+  const active = rows.filter((row) => row?.is_active === true);
+  if (active.length === 0) throw new DayError('unpublished', `PSE has no compass for ${dateKey}`);
+
+  const startUtc = utcFromLocal(dateKey);
+  const expected = slotsInDay(dateKey);
+  const endUtc = startUtc + expected * SLOT_MS;
+  /** @type {Map<number, {code: number, published: string}>} */
+  const byHour = new Map();
+
+  for (const row of active) {
+    if (row.business_date !== dateKey) {
+      throw new DayError('incomplete', `a compass row belongs to ${row?.business_date}, not ${dateKey}`);
+    }
+    const hourUtc = Date.parse(`${String(row.dtime_utc).replace(' ', 'T')}Z`);
+    if (!Number.isFinite(hourUtc)) {
+      throw new DayError('incomplete', `unreadable compass dtime_utc ${row.dtime_utc} on ${dateKey}`);
+    }
+    const code = Number(row.usage_fcst);
+    if (!COMPASS_CLASSES.some((entry) => entry.code === code)) {
+      throw new DayError('incomplete', `compass class ${row.usage_fcst} on ${dateKey} is not a class`);
+    }
+    if (hourUtc < startUtc || hourUtc + 4 * SLOT_MS > endUtc) {
+      throw new DayError('incomplete', `a compass hour starts at ${new Date(hourUtc).toISOString()}, outside ${dateKey}`);
+    }
+    const published = String(row.publication_ts ?? '');
+    const seen = byHour.get(hourUtc);
+    if (seen === undefined || published > seen.published) byHour.set(hourUtc, { code, published });
+  }
+
+  /** @type {(number|null)[]} */
+  const classes = new Array(expected).fill(null);
+  for (const [hourUtc, { code }] of byHour) {
+    const first = Math.round((hourUtc - startUtc) / SLOT_MS);
+    for (let k = 0; k < 4; k++) {
+      if (classes[first + k] !== null) {
+        throw new DayError('incomplete', `two compass hours cover slot ${first + k} of ${dateKey}`);
+      }
+      classes[first + k] = code;
+    }
+  }
+
+  const missing = classes.filter((value) => value === null).length;
+  if (missing > 0) {
+    throw new DayError('incomplete', `${missing} quarter-hours of the compass are missing on ${dateKey}`);
+  }
+
+  return { date: dateKey, startUtc, classes: /** @type {number[]} */ (classes) };
+}
+
+/**
  * @typedef {'pending'|'unpublished'|'unreachable'|'invalid'|'chosen'} SampleReason
  */
 
@@ -221,7 +312,7 @@ export function describeDay({ kind, date, now, reason = null }) {
     return {
       heading: tomorrow ? 'Plan na jutro' : `Plan na ${label}`,
       source:
-        `Cena: krzywa PSE (rynek dnia następnego) opublikowana na ${label}, pobrana dziś o ${localClock(now)}. ` +
+        `Cena rynkowa: krzywa PSE (rynek dnia następnego) opublikowana na ${label}, pobrana dziś o ${localClock(now)}. ` +
         'Zużycie domu: prognoza modelu na ten dzień.',
       carbonNote:
         'Suwak złoty/CO₂ potrzebuje emisji, a tej karta nie ma: PSE publikuje cenę dzień wcześniej, ' +
@@ -236,7 +327,7 @@ export function describeDay({ kind, date, now, reason = null }) {
   return {
     heading: 'Plan na dzień',
     source:
-      `${SAMPLE_REASON[reason]} Cena: krzywa PSE (rynek dnia następnego) na ${label}. ` +
+      `${SAMPLE_REASON[reason]} Cena rynkowa: krzywa PSE (rynek dnia następnego) na ${label}. ` +
       'Zużycie domu: prognoza modelu na ten dzień. Emisja: rzeczywisty miks wytwórczy z tego dnia, ' +
       'energy-charts.info / Fraunhofer ISE, CC BY 4.0.',
     carbonNote: null,
