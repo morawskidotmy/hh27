@@ -28,7 +28,7 @@ npm run dev     # http://localhost:5173
 ## Test it
 
 ```bash
-npm test        # node --test, 253 tests, a few seconds
+npm test        # node --test, 257 tests, a few seconds
 npm run audit   # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
 npm run plan    # a year of cycles placed under a deadline and the household's fuse

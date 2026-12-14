@@ -1263,3 +1263,34 @@ heading is the same place at both widths.
 **Cost.** A reader who wants the year of the tariff table now finds it under the stats instead of
 above them, one line lower than before. The form gained a line, which is the one place a line earns
 its space: it is the only instruction on the page.
+
+## 2026-12-14 — The fairness panel becomes five lines, and stays visible
+
+**Decision.** The panel under the tariff table is one row per tariff: the name, how many of the
+eight panel households pay less or more, and — only where somebody pays more — the dearest one
+with its amount. One household harmed is named bare (`5 osób, mieszkanie, gotowanie gazowe +15,40
+zł`); several are introduced (`Więcej płaci: 4 osoby, dom, grzejniki elektryczne +1 685,61 zł`),
+because there the count has already said how many. The panel is not folded behind a `<details>`.
+
+**Why.** It was six boxes of prose — a name, a sentence and, for three tariffs, a list of up to
+three households — 730 px on a phone in the default state and 875 px when the household is
+already on G12w, which is the state where every alternative hurts somebody. The same five facts
+now cost 425 and 508 px at 390 px, and 360 and 382 px at 1100 (from 493 and 621). The rows are
+comparable down a column: the counts sit at the same right edge, the red line appears only where
+there is harm, and a reader who wants to know who loses sees it without reading a paragraph.
+
+**Rejected.** *A `<details>` like the other explainers* — the panel is the one thing this report
+does that a bill comparison does not: it says who a recommendation would hurt. Folding the
+differentiator behind a tap trades the thing a juror looks for against 400 px of scroll. *Listing
+every harmed household* — for the dynamic contract that is eight names with their answers, a
+paragraph per row, and the count already carries the breadth. *The label on every hurt line* —
+`Więcej płaci:` costs a line on a phone in the two single-household cases, where the count above
+already says one. *A number badge or a bar per row* — five rows of two facts do not need a chart,
+and the panel already sits under a table of bills. *Colour alone* — the count text says "płaci
+więcej" or "płaci mniej"; the red is a second signal, not the only one.
+
+**Cost.** The panel no longer lists the second and third household a tariff hurts, only the
+dearest; the data still carries them (`fairness.rows[].hurts`, dearest first) and
+`test/audit.test.js` pins the count against the list. A reader who wants the full list has no
+route to it on the page — if that turns out to matter, the `<details>` is one line of markup away
+and this entry is the place to say so.

@@ -5,9 +5,9 @@ Every item ends with something checkable — a command, a number, or a rendered 
 
 **Next three:** the five-minute demo recorded against the script in `CONCEPT.md`, with the numbers
 the page now shows · the submission form text committed in the repository (description, repository
-link, app address, the ten-minute install note) and the rules read once more against it · the
-fairness panel, the last wall of prose on the report card: six boxes of two to three lines where a
-phone could show one line per tariff.
+link, app address, the ten-minute install note) and the rules read once more against it · the day
+card, the last wall of prose on the page: two grey paragraphs above its stat strip where a label
+and a caption could carry the same three facts (the curve, the tariff, the compass window).
 
 ## Where the project is
 
@@ -37,12 +37,12 @@ window and the chart's grid from the day's own start instant. Every tariff in th
 solved on its own marginal price — the seller's energy price, the operator's network charge of the
 same zone and the levies — so a row says what the best plan on that offer is worth: G12w's own plan
 is **156,65 zł** against the 57,08 the exchange-priced plan was worth, because the exchange is
-cheapest at noon on many days and G12w charges a workday noon at its peak rate. 253 tests pass with
+cheapest at noon on many days and G12w charges a workday noon at its peak rate. 257 tests pass with
 no install step,
 in a few seconds. The page is live at <https://morawskidotmy.github.io/hh27/>.
 
 ```bash
-npm test              # 253 tests, node --test
+npm test              # 257 tests, node --test
 npm run dev           # http://localhost:5173
 npm run audit         # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
@@ -298,6 +298,7 @@ they part.
 - [x] First impression, less text — a human note on `main` asked that the purpose and the next action be obvious without reading a paragraph. The hero's three sentences became two (a five-line paragraph at 390 px instead of six), the assumption pill keeps only `przy niezmienionym zużyciu` and the provenance of the year (`taryfy 2026 · profil na roku 2025 z modelu`) moved into the table's caption, where a reader who wants it is already looking; the other operator's line lost its `Dla porównania, u innego operatora:` preamble; and the form now says what to do with it — `Odpowiedz na osiem pytań — raport liczy się od razu.` — under its heading, where the next action is. Checked at 390 and 1100 px: the hero is five lines, the pill one, the caption two, and the form's line sits under `Twój dom` with nothing overlapping.
 - [x] Scale view — `src/lib/scale.js` multiplies the household's own year plan by 1 000, 10 000 or 100 000 and subtracts it from the bundled PSE load year, slot for slot. A hundred thousand flats of four take **203 MW** off the grid at 20:00, when the wash and the dishwasher overlap, against the **20 221 MW** the country draws at that time of day on average — **1,0%** — and move **34,4 GWh** out of the 17:00–21:00 window in the year, 344 kWh each; the heat-pump house with a car takes **923 MW**, **4,6%**, because 7,2 kW of charger leaves the evening. The card also reports what the number is not: the record evening of 2025 peaked at **17:00** (25 211 MW), before these households draw anything, so subtracting their load there would be subtracting zero; the annual mean evening profile peaks at **19:30**, which is where the wash is. `test/scale.test.js` derives the arithmetic on a hand-built day (a thousand households moving 1 kW is 1 MW and 1 MWh), pins the bundled numbers, and checks that the relief scales exactly with the count and that nothing appears from nowhere
 - [x] Deploy to GitHub Pages at a public address and put the link in the README — <https://morawskidotmy.github.io/hh27/>, served from `main` at the repository root with no build step, all eight files the page fetches answer 200 from the live host, and the address is in `README.md`
+- [x] The fairness panel as five lines, not six boxes — `fairnessCopy` in `src/lib/audit.js` gives one row per tariff: the name, `1 z 8 płaci więcej` or `8 z 8 płaci mniej`, and the dearest household it hurts (`5 osób, mieszkanie, gotowanie gazowe +15,40 zł`), labelled `Więcej płaci:` only when several are hurt, because there the count has already said how many. It was six boxes of prose — a name, a sentence and up to three households with their answers — **730 px** on a phone in the default state and **875 px** when the household is already on G12w; it is now **425** and **508** at 390 px and **360** and **382** at 1100 (from 493 and 621), with the counts on one right edge so the rows compare down a column. The panel stays visible rather than folding behind a `<details>`: it is the differentiator a juror looks for. The rows are a `<ul>`, so the accessibility tree reads five `listitem`s at both widths; switching the operator re-prices the panel on that operator's offers (PGE: `G12 Elastyczna 4 z 8 płaci więcej`, worst `+67,40 zł`), switching the current tariff re-bases it, and changing the household leaves it alone, all checked in a headless browser at 320, 390 and 1100 px with no console errors and no sideways scroll. `test/audit.test.js` pins all five rows' copy to the grosz and the `bez zmian` suffix, and `npm test` is 257 tests
 - [ ] Record the five-minute demo following the script in `CONCEPT.md`
 - [ ] Fill in the submission form: repository link, description, app link, and the ten-minute install note
 - [ ] Read the rules once more for anything the submission is missing
@@ -310,11 +311,6 @@ they part.
   paragraphs of prose above its stat strip — the same shape the report card just lost. A label and
   a caption could carry the same three facts (the curve, the tariff, the compass window) in the
   space the first paragraph takes.
-- The report card's fairness panel is still a stack of six boxes of two to three lines each,
-  about 700 px on a phone, where the comparison is one line per tariff (`G12 · 7 z 8 płaci mniej`)
-  with the harmed household under it only when there is one. The next design pass should decide
-  whether it folds behind a `<details>` like the other explainers or stays visible: it is the
-  differentiator a juror looks for, and it is also the longest block under the figure.
 - Evaluate time prediction models as an additional way to improve forecasts, especially
   next-day electricity prices and household load. Compare candidate models against the
   existing persistence and seasonal-naive baselines, and keep only a model that improves
