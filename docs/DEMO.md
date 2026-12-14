@@ -75,7 +75,7 @@ Najtańsza umowa: dziewięć tysięcy sześćset siedemdziesiąt sześć — czt
 siedemdziesiąt trzy złote mniej, bez zmiany nawyków. I uczciwie: jednemu z ośmiu
 typowych gospodarstw ta taryfa podniosłaby rachunek o sto pięćdziesiąt dwa złote."
 
-## 2:15 — The day on the tariff the report recommends
+## 2:15 — The day on the tariff the year plan leaves cheapest
 
 **On screen.** The amber line: `Sieć droższa od 13:00 do 14:00: 0,3881 zł/kWh (S3)
 zamiast 0,0893`.
@@ -88,7 +88,9 @@ at Pralka 06:15–08:15 and the dishwasher at Zmywarka 06:00–07:30. The summar
 the table reads WIECZOREM, BEZ PLANU 32,50 zł → Z PLANEM 13,96 zł, which is −18,53 zł
 and 57% mniej. The connection: bez planu 11,03 kW — ponad przyłączem, z planem
 10,83 kW przy przyłączu 11 kW. The year line: 949,95 zł, 91% of the 1 048,76 zł the
-dynamic contract adds at unchanged habits.
+dynamic contract adds at unchanged habits, and it closes with the offer that wins once the
+plan is followed — Ceny Dynamiczne · sieć G14dynamic, 8 392,05 zł, which is 1 757,03 zł
+below G11 after G11's own plan (a flat tariff cannot move a plan).
 
 **Say.** „Auto ładuje się o 04:15 zamiast o 18:00, pranie o 06:15, bo o 06:00 stoją
 już zmywarka i auto. Wieczorne trzydzieści dwa i pół złotego robi się czternaście.

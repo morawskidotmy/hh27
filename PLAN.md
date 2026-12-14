@@ -3,12 +3,14 @@
 The backlog the loop executes, in order. One item per iteration unless an item is trivial.
 Every item ends with something checkable — a command, a number, or a rendered screen.
 
-**Next three:** record the five-minute demo against `docs/DEMO.md`, which `npm run demo` has just
-checked figure by figure (human work: the script, the clicks and every number are ready) · register
-the team by 28 December and fill the submission form from `docs/SUBMISSION.md` (human) · make the
-demo walk the meter import as well: the page's metered state now has its own background, its own
-forecast error and its own premium (2 562 kWh, the wash at 07:00, 7,2% against the baseline's 6,3%,
-219,14 zł), and only a hand check reads them.
+**Next three:** the day card's sparkline hour marks at the day's own quarter-hours (five fixed labels
+sit under bars that are the day's own length, so on a 92- or 100-slot day a mark is up to 3% of the
+width from its slot) · the metered plan's flexible energy (the cycles laid on a measured background
+are still `flexibleLoads(answers)`, so a household that washes twice as often as the model says moves
+380 kWh of a measured 520) · the roof in the after-plan bill (the plan prices its cycles without the
+panels, so a PV household's after-plan figure is a little high and the card says so rather than
+computing it). Then the human work: record the five-minute demo from `docs/DEMO.md`, register the
+team by 28 December and fill the submission form.
 
 ## Where the project is
 
@@ -38,12 +40,17 @@ window and the chart's grid from the day's own start instant. Every tariff in th
 solved on its own marginal price — the seller's energy price, the operator's network charge of the
 same zone and the levies — so a row says what the best plan on that offer is worth: G12w's own plan
 is **156,65 zł** against the 57,08 the exchange-priced plan was worth, because the exchange is
-cheapest at noon on many days and G12w charges a workday noon at its peak rate. A household that
-uploads its meter gets its own background for the fuse, not the model's: `backgroundYear` takes the
+cheapest at noon on many days and G12w charges a workday noon at its peak rate. The card then ranks
+the offers a second time — by what each costs once the household follows *that* offer's plan — and
+the day card plans on the winner of that ranking, because a household that moves its cycles should
+switch to the offer that wins after the move: the flat of four lands on **2 915,45 zł** on the
+compass row, **420,98 zł** below G11 after G11's own plan, and a house with electric heating changes
+its winner from G12w to the compass row. A household that uploads its meter gets its own background
+for the fuse, not the model's: `backgroundYear` takes the
 cycles the plan moves out of the measured year at the hours the meter shows them — the wash at
 07:00 and the dishwasher at 20:00 on the bundled sample — and never below the quietest quarter-hour
 of the day, so the year plan's fuse and the day card's forecast are the house the household
-measured. 268 tests pass with
+measured. 292 tests pass with
 no install step,
 in a few seconds (the demo's browser walk skips where there is no browser). The page is live at
 <https://morawskidotmy.github.io/hh27/>.
@@ -346,15 +353,20 @@ they part.
    are the day's own quarter-hours, so on a 92- or 100-slot day a mark is up to 3% of the width from
    its slot. The number above is the day's own and the marks are decorative; drawing them inside the
    SVG at the day's own quarter-hours closes it.
-2. **The day card's tariff after its own plan.** The card plans on the offer the report marks
-   cheapest at unchanged consumption, which is not necessarily the offer that wins once the household
-   follows the plan. Either solve the year before the day (the report's job) or make the card's
-   sentence say what it now says — but decide it, rather than leaving two sentences that nearly agree.
-3. **The plan moves the answers' flexible energy, not the meter's.** A metered household's baseline is
+2. **The plan moves the answers' flexible energy, not the meter's.** A metered household's baseline is
    now its own year, but the cycles laid on top of it are still `flexibleLoads(answers)` — 244 washes
    at 0.9 kWh for four people — so a household that washes twice as often as the model says moves
    380 kWh of a measured 520. The check: a meter built from twice the model's cycles should give a
-   plan whose flexible energy matches the meter's, or the card should say which cycles it counts.
+   plan whose flexible energy matches the meter's, or the card should say which cycles it counts. A
+   prototype projected the mean day onto each appliance's shape; with an intercept it recovered
+   248 of 244 washes and 173 of 160 dishwashes on a synthetic meter, and 16 washes on the bundled
+   sample, whose morning is a scaled background rather than a cycle — so the estimator needs a
+   decision about the sample before it can be the plan's input.
+3. **The roof in the after-plan bill.** `afterPlanFor` subtracts the plan's saving — priced on the
+   cycles alone — from the audit's PV-netted bill, so a household with panels sees a bill that is a
+   little high, and the sentence says so in six words. Netting the panels against the planned cycles
+   would make the figure exact and would also make the plan itself roof-aware, which is the larger
+   question: a roof makes a daytime cycle nearly free, and the search does not know it.
 
 **Then.**
 

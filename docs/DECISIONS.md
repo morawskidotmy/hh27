@@ -1529,3 +1529,49 @@ default for a house known only from eight answers.
 metered background landed with a `hours` field that the script assumed was always an object, and no
 test starts a script, so the documented command was broken for two commits. `test/scripts.test.js` now
 runs `npm run plan` both ways and pins the lines it prints.
+
+## 2026-12-14 — The card answers which offer wins after the plan, and the day card follows it
+
+**Decision.** `afterPlanFor` in `src/lib/plan-year.js` ranks the offers by what each one costs once the
+household follows *that offer's* plan — the audit's bill at unchanged habits minus the saving that
+plan is worth on it. `describeAfterPlan` prints the answer in one sentence, the year-plan card and
+`npm run plan` both read it, and the day card plans on the offer that wins there (`dayOffer` in
+`src/app.js`) instead of the report's at-unchanged winner. When the year plan lands with a different
+winner than the day card painted with, `refreshPlanYear` repaints the header and the plan once.
+
+**Why.** The report ranks the offers at unchanged consumption, which is the right question for "is my
+tariff wrong?" and the wrong one for "what should I switch to, knowing that I will move the wash".
+The two rankings can disagree: for a house with electric resistance heating the report puts G12w on
+top at **16 577,97 zł**, and after each offer follows its own plan the compass row wins at
+**16 319,94 zł**. A household that switched on the report's advice alone would land on the
+second-best offer for the habits it is about to adopt. Two of the 32 answer combinations checked flip
+this way, and the flat of four and the heat-pump house with a car keep the same winner on both
+rankings (**2 915,45** and **8 392,05 zł** after the plan, **420,98** and **1 757,03 zł** below G11
+after its own plan).
+
+**Why the day card has to move with it.** The day card is one day of the year plan: its curve, its
+window and its placements are all the chosen offer's marginal price. Left on the report's winner it
+would recommend one offer in one card and plan another's hours in the next — the two sentences that
+"nearly agree" the previous decision recorded. The card is complete before the year plan lands, so it
+paints on the report's winner first and repaints once, in the deferred pass that was already running.
+
+**Why the bill is subtracted rather than re-priced.** A plan moves the same energy at a different
+time, so the rest of the house bills identically in both arms and the whole bill falls by exactly the
+flexible part's saving. Re-pricing the household under each offer after its plan would compute the
+same number from 35 040 quarter-hours per offer, and the saving the table already has is that number.
+
+**Rejected.** *Ranking only the flexible loads' bills* — the table the card already had; a household
+does not pay for its washing machine alone, so the comparison has to be the whole bill. *Re-pricing
+the year per offer* — see above. *Keeping the day card on the at-unchanged winner and footnoting the
+difference* — the state the previous decision left, and the one a juror would catch by asking which
+offer the plan's hours belong to. *Hiding the sentence for a household with panels* — the roof makes
+the after-plan bill a little high rather than wrong, and the sentence says which way. *Skipping the
+ranking under `--kwh` silently* — the CLI says why it leaves the table out, because a scaled audit
+bill minus an unscaled plan saving would describe two different households.
+
+**Cost.** The day card can change tariff about 100 ms after the first paint, which is a repaint of the
+header and the plan, not of the chips or the slider. A PV household's after-plan bill is the higher
+one, because the plan prices its cycles without the roof; the sentence carries that in six words.
+`afterPlanFor` throws when an offer has no unchanged bill, which is a programming error rather than a
+user state. And the answer depends on the tariff table: a January update moves these numbers, and
+`test/marginal.test.js` pins them to the grosz so the move is visible.

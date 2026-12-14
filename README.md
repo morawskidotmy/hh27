@@ -127,7 +127,7 @@ prices that year under every tariff of the operator the household is on:
   house or a car. The search is exact, checked against a brute force over every combination of
   starts on the bundled day at four fuse sizes. A year of it is solved a day at a time:
   **365 days, zero deadlines missed, zero quarters above the fuse**, in 21 ms. The page shows
-  tomorrow's plan on the tariff the report recommends, with the fuse it has to respect;
+  tomorrow's plan on the tariff the year plan leaves cheapest, with the fuse it has to respect;
   `npm run plan` prints the year;
 - **tomorrow's price, read live, and the label that says which side is a forecast**:
   `src/lib/tomorrow.js` asks PSE for the day-ahead curve it published for the next local date —
@@ -269,8 +269,9 @@ Energetyczny kompas bundled as a fourth year. The plan card no longer shows one 
 it reads the curve PSE published for tomorrow and says which of its two sides is a forecast, fits a
 price forecast from the last fortnight when PSE has not published yet, and falls back to the bundled
 day when there is no network at all. Nor does it plan on the exchange any more: the day
-is priced on the tariff the report recommends, which for most households is the compass one, so the
-classes PSE publishes for tomorrow are part of the card. The consumption year is no longer one of the gaps:
+is priced on the tariff the year plan leaves cheapest once each offer follows its own plan, which for
+most households is the compass one, so the classes PSE publishes for tomorrow are part of the card.
+The consumption year is no longer one of the gaps:
 a household can upload its own export and the report is priced on it, the day's background is a
 forecast rather than a mean day, and with an export that background is the household's own year with
 the plan's cycles taken out where the meter shows them — so the fuse, the forecast's error and the
@@ -294,7 +295,7 @@ src/lib/tomorrow.js   the day on the card: PSE's published curve and compass, th
                       forecast is fitted on, and which side of the card is a forecast
 src/lib/priceforecast.js  tomorrow's price before PSE publishes it: shape per day type, level,
                       yesterday's surprise, and the backtest that scores all three
-src/lib/daytariff.js  the day priced on the tariff the report recommends, and the sentence saying which
+src/lib/daytariff.js  the day priced on the tariff the year plan leaves cheapest, and the sentence saying which
 src/lib/dayclock.js   the card day's own clock: hour labels, windows and 92/100-slot days
 src/lib/plan-year.js  365 days of cycles at the usual times and at the planned ones, and the
                       background the fuse is checked against — the model's, or the meter's own

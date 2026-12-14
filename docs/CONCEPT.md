@@ -71,7 +71,7 @@ Five screens, one page, no account.
 3. **Plan na jutro** — takes the published day-ahead curve (or, before the afternoon, a forecast of
    it fitted on the last fortnight, with the error it scores printed beside the figure), the
    household's own forecast for tomorrow, and the loads with their deadlines, and places them *on the
-   tariff the report recommends*: the exchange plus the network charge of the hour, which on a zone
+   tariff the year plan leaves cheapest*: the exchange plus the network charge of the hour, which on a zone
    tariff is the tariff's own step and on G14dynamic is the class PSE published for
    tomorrow. A single slider trades złoty against CO₂; the plan re-solves as it moves.
 4. **Dlaczego** — for each placement, the alternative it beat and by how much. No black box:
@@ -86,7 +86,7 @@ Five screens, one page, no account.
 | 0:00 | The problem in one chart: today's Polish price curve, 424 to 2 079 zł/MWh, and the sentence that 4 800 households out of 15 million act on it. |
 | 0:30 | Eight questions about a family of four in a house with a heat pump, an electric car and no panels. Three seconds. |
 | 1:15 | The year report: the current bill, five alternatives, the gap. One tariff wins by a number large enough to be worth a phone call to the seller. |
-| 2:15 | Tomorrow's plan on the tariff the report recommends, priced on the real published curve and tomorrow's compass: the wash where that tariff is cheapest, the car overnight, the total before and after. |
+| 2:15 | Tomorrow's plan on the tariff the year plan leaves cheapest, priced on the real published curve and tomorrow's compass: the wash where that tariff is cheapest, the car overnight, the total before and after. |
 | 3:00 | The slider moves toward CO₂: the plan changes, the cost rises a little, the carbon falls a lot. The trade-off is visible, not asserted. |
 | 3:40 | "Dlaczego": the price at 19:00 against the price at 06:00, and what the fuse allows. |
 | 4:15 | The scale view: this many households, this many megawatts off the evening peak. |
