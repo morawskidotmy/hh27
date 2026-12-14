@@ -30,11 +30,12 @@ What the 2026 tariffs say, and what the audit already answers: a 2 000 kWh flat 
 an evening-peaked shape pays **2 286,89 zł** on TAURON G12w and **2 602,86 zł** on PGE G12,
 a spread of **315,97 zł** — but a household cannot choose its operator, so the number it can
 act on is smaller. Within TAURON the three groups span **91 zł** a year and within PGE
-**170 zł**; the two regulated G11 sellers are 2 grosze per kWh apart, so the seller barely
-matters and the *group* is the decision. At 6 000 kWh, the house with a heat pump, the same
-spread is **1 009,65 zł**, because the network charge is most of the bill. Both sellers'
-G11 bills at 1 800 kWh reproduce the published annual figures to the grosz, which is the
-check that the transcription and the invoice chain are both right.
+**170 zł**; the two regulated G11 energy prices differ by 0.12 gr per kWh, 2.40 zł netto on a
+2 000 kWh year, so the seller barely matters and the *group* is the decision. At 6 000 kWh,
+the house with a heat pump, the spread grows to **1 009,65 zł**, because almost all of it is
+a per-kWh difference and the fixed charges do not scale. Both sellers' G11 bills at 1 800 kWh
+reproduce the published annual figures to the grosz, which is the check that the
+transcription and the invoice chain are both right.
 
 What the 2025 prices say, and what the product is built on: the year averages
 **441.87 zł/MWh**, ran from **−532.33** (19 June, 14:00) to **1 864.27** (2 June, 20:00),

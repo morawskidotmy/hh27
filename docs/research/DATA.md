@@ -314,9 +314,9 @@ so `test/tariff.test.js` pins all three to the grosz.
 - The **spread a household can act on is smaller than the spread in the table**. A household
   cannot choose its operator, so the comparison that matters is within one operator: on the
   stated 2 000 kWh shape, Tauron's three groups span 91 zł a year and PGE's span 170 zł,
-  while the gap between the two operators' best tariffs is 316 zł. The seller barely
-  matters at all: the two regulated G11 prices are 2 grosze per kWh apart. The audit must
-  therefore say *which* of these numbers is a choice.
+  while the gap between the two operators' best tariffs is 316 zł. The seller barely matters
+  at all: the two regulated G11 energy prices differ by 0.12 gr per kWh, which is 2.40 zł netto on
+  a 2 000 kWh year. The audit must therefore say *which* of these numbers is a choice.
 
 ## 5. Market context worth quoting in the interface
 
