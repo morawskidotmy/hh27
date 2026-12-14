@@ -1,6 +1,21 @@
+import { CURRENT_GROUPS, auditFor, fairnessFor, tariffName } from './lib/audit.js';
+import { parseCarbonCsv } from './lib/carbon.js';
+import { kwh, money, num, zlPerMwh } from './lib/format.js';
+import { DEFAULT_ANSWERS, QUESTIONS, profileYear } from './lib/profile.js';
 import { priceStats, slotLabel } from './lib/prices.js';
 import { APPLIANCES, planDay, planFixed } from './lib/schedule.js';
-import { kwh, money, num, zlPerMwh } from './lib/format.js';
+import { localDateKey } from './lib/warsaw.js';
+
+/**
+ * The one page: the questionnaire and the year report, then the plan for a real
+ * day as the second half of the argument.
+ *
+ * Two costs shape this file. The profile is 35 040 quarter-hours and the audit
+ * prices it under three tariffs, so everything runs on the cached calendar in
+ * `src/lib/calendar.js` and takes about 150 ms. The fairness panel prices eight
+ * more households, which is another third of a second, so it is computed after
+ * the report has painted and cached per operator.
+ */
 
 /** Evening times a household without a plan tends to use. */
 const NAIVE_TIMES = { washing: '19:00', dishwasher: '20:00', ev: '18:00' };
@@ -13,36 +28,324 @@ const APPLIANCE_COLORS = { washing: '#34d399', dishwasher: '#22d3ee', ev: '#a78b
 const applianceColor = (id) => APPLIANCE_COLORS[id] ?? '#34d399';
 
 const state = {
+  data: null,
+  carbon: null,
+  timeline: profileYear(),
+  answers: { ...DEFAULT_ANSWERS, appliances: [...DEFAULT_ANSWERS.appliances] },
+  operatorId: 'tauron',
+  currentGroup: 'G11',
+  phases: 'singlePhase',
+  audit: null,
+  fairness: null,
+  fairnessKey: null,
   day: null,
   prices: [],
   stats: null,
   selected: new Set(['washing', 'dishwasher']),
 };
 
+let fairnessTimer = null;
+
 const el = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
 async function boot() {
-  const response = await fetch('./src/data/day-2026-12-13.json');
-  const day = await response.json();
+  const [tariffs, carbonText, day] = await Promise.all([
+    fetch('./src/data/tariffs.json').then((response) => response.json()),
+    fetch('./src/data/carbon-2025.csv').then((response) => response.text()),
+    fetch('./src/data/day-2026-12-13.json').then((response) => response.json()),
+  ]);
+
+  state.data = tariffs;
+  state.carbon = parseCarbonCsv(carbonText);
   state.day = day;
   state.prices = day.prices;
   state.stats = priceStats(day.prices);
+  state.operatorId = Object.keys(tariffs.operators)[0] ?? 'tauron';
 
-  el('source').textContent = `${day.meta.source}, ${day.meta.day}`;
-  renderStats();
-  renderAppliancePicker();
-  render();
+  renderQuestionnaire();
+  renderBasis();
+  renderDay();
+  update();
 
   let resizeTimer;
   addEventListener('resize', () => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(render, 120);
+    resizeTimer = setTimeout(() => renderChart(state.lastNaive, state.lastPlanned, activeAppliances()), 120);
   });
 }
 
-function renderStats() {
+/* ------------------------------------------------------------------ answers */
+
+function renderQuestionnaire() {
+  el('answers').innerHTML = QUESTIONS.map((question) => {
+    const current = state.answers[question.id];
+    const inputs = question.options
+      .map((option) => {
+        const checked =
+          question.kind === 'multi'
+            ? Array.isArray(current) && current.includes(option.value)
+            : current === option.value;
+        const type = question.kind === 'multi' ? 'checkbox' : 'radio';
+        return `<label class="chip">
+          <input type="${type}" name="${question.id}" value="${option.value}" ${checked ? 'checked' : ''} />
+          <span>${option.label}</span>
+        </label>`;
+      })
+      .join('');
+
+    return `<fieldset class="question">
+      <legend>${question.label}</legend>
+      <div class="options">${inputs}</div>
+      ${question.help ? `<p class="help">${question.help}</p>` : ''}
+    </fieldset>`;
+  }).join('');
+
+  el('answers').addEventListener('change', () => {
+    state.answers = readAnswers();
+    update();
+  });
+}
+
+function readAnswers() {
+  const form = el('answers');
+  /** @type {Record<string, unknown>} */
+  const answers = {};
+
+  for (const question of QUESTIONS) {
+    if (question.kind === 'multi') {
+      answers[question.id] = [...form.querySelectorAll(`input[name="${question.id}"]:checked`)].map(
+        (input) => /** @type {HTMLInputElement} */ (input).value,
+      );
+      continue;
+    }
+    const checked = form.querySelector(`input[name="${question.id}"]:checked`);
+    if (checked === null) continue;
+    const value = /** @type {HTMLInputElement} */ (checked).value;
+    answers[question.id] = question.id === 'people' || question.id === 'pvKwp' ? Number(value) : value;
+  }
+
+  return { ...state.answers, ...answers };
+}
+
+function renderBasis() {
+  const operators = Object.entries(state.data.operators);
+  el('operator').innerHTML = operators
+    .map(([id, operator]) => `<option value="${id}">${operator.name}</option>`)
+    .join('');
+  /** @type {HTMLSelectElement} */ (el('operator')).value = state.operatorId;
+  renderGroupOptions();
+
+  el('operator').addEventListener('change', (event) => {
+    state.operatorId = /** @type {HTMLSelectElement} */ (event.target).value;
+    renderGroupOptions();
+    update();
+  });
+
+  el('current-group').addEventListener('change', (event) => {
+    state.currentGroup = /** @type {HTMLSelectElement} */ (event.target).value;
+    update();
+  });
+
+  el('phases').addEventListener('change', (event) => {
+    state.phases = /** @type {HTMLSelectElement} */ (event.target).value;
+    update();
+  });
+}
+
+function renderGroupOptions() {
+  const groups = groupsOf(state.operatorId);
+  if (!groups.includes(state.currentGroup)) state.currentGroup = groups[0];
+
+  el('current-group').innerHTML = groups.map((group) => `<option value="${group}">${group}</option>`).join('');
+  /** @type {HTMLSelectElement} */ (el('current-group')).value = state.currentGroup;
+}
+
+/**
+ * The groups the seller on this operator actually offers. The seller is the one
+ * a household has a contract with, and it is the one that names the operator.
+ *
+ * @param {string} operatorId
+ * @returns {string[]}
+ */
+function groupsOf(operatorId) {
+  const offered = new Set();
+  for (const seller of Object.values(state.data.sellers)) {
+    if (seller.operator !== operatorId) continue;
+    for (const group of Object.keys(seller.groups)) offered.add(group);
+  }
+  return CURRENT_GROUPS.filter((group) => offered.has(group));
+}
+
+/* ------------------------------------------------------------------- report */
+
+function update() {
+  const audit = auditFor({
+    answers: state.answers,
+    data: state.data,
+    carbon: state.carbon,
+    operatorId: state.operatorId,
+    currentGroup: state.currentGroup,
+    phases: state.phases,
+    timeline: state.timeline,
+  });
+
+  state.audit = audit;
+  renderReport(audit);
+  el('report-card').setAttribute('aria-busy', 'false');
+  refreshFairness();
+}
+
+function renderReport(audit) {
+  el('headline').textContent = audit.headline;
+  el('subline').textContent = audit.subline;
+  el('assumption').textContent =
+    `przy niezmienionym zużyciu · taryfy ${state.data.validFrom.slice(0, 4)} · profil na roku ` +
+    `${localDateKey(state.timeline.startUtc).slice(0, 4)}`;
+
+  const pv =
+    audit.profile.pvUsedKwh > 0
+      ? `, ${num(Math.round(audit.profile.pvUsedKwh))} kWh z paneli zużyte na miejscu`
+      : '';
+  el('report-stats').innerHTML = `
+    <div class="stat">
+      <span class="stat-label">Dziś: <span class="keep-case">${audit.currentGroup}</span></span>
+      <strong>${money(audit.current.bill.gross)}</strong>
+      <span class="stat-note">brutto w roku</span>
+    </div>
+    <div class="stat stat-accent">
+      <span class="stat-label">Najtaniej: <span class="keep-case">${tariffName(audit.best.option)}</span></span>
+      <strong>${money(audit.best.bill.gross)}</strong>
+      <span class="stat-note">brutto w roku</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">Różnica</span>
+      <strong class="${audit.saving > 0 ? 'saving' : ''}">${audit.saving > 0 ? `−${money(audit.saving)}` : '0 zł'}</strong>
+      <span class="stat-note">${audit.saving > 0 ? 'w rok, bez zmiany nawyków' : 'to już Twoja taryfa'}</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">Zużycie</span>
+      <strong>${kwh(audit.annualKwh)}</strong>
+      <span class="stat-note">z sieci w roku${pv}</span>
+    </div>
+  `;
+
+  el('tariff-rows').innerHTML = audit.rows
+    .map((row) => {
+      const badge = row.isCurrent
+        ? '<em class="badge">Twoja</em>'
+        : row.isBest
+          ? '<em class="badge badge-best">najtaniej</em>'
+          : '';
+      const delta =
+        row.delta === 0 ? '—' : row.delta < 0 ? `−${money(-row.delta)}` : `+${money(row.delta)}`;
+      const zones = Object.entries(row.bill.kwhByZone)
+        .sort((a, b) => b[1] - a[1])
+        .map(([zone, value]) => `${zone} ${Math.round((value / row.bill.kwh) * 100)}%`)
+        .join(' · ');
+
+      return `<tr class="${row.isCurrent ? 'row-current' : ''}">
+        <th scope="row">${tariffName(row.option)}${badge}</th>
+        <td class="col-number">${money(row.bill.gross)}</td>
+        <td class="col-number ${row.delta < 0 ? 'saving' : ''}">${delta}</td>
+        <td class="col-zones">${zones}</td>
+      </tr>`;
+    })
+    .join('');
+
+  el('tariff-caption').textContent = `Brutto w roku, przy niezmienionym zużyciu. Operator: ${audit.operatorName}.`;
+
+  el('elsewhere').textContent =
+    audit.elsewhere.length === 0
+      ? ''
+      : `Dla porównania, u innego operatora: ${audit.elsewhere
+          .map((entry) => `${entry.operatorName} ${tariffName(entry.option)} — ${money(entry.bill.gross)}`)
+          .join('; ')}. Operatora nie wybierasz, więc to informacja, nie oferta.`;
+
+  if (audit.co2 === null) {
+    el('co2').hidden = true;
+  } else {
+    el('co2').hidden = false;
+    el('co2-summary').textContent = `CO₂ z sieci: ${num(Math.round(audit.co2.kg))} kg w roku — szacunek`;
+    el('co2-body').innerHTML = `
+      <p>${num(Math.round(audit.co2.gPerKwh))} g CO₂eq na każdą kWh pobraną z sieci, średnio w roku.</p>
+      <p>${audit.co2.method}</p>
+      <p>Wystarczająco dużo przesunięć zmienia sam sygnał, więc traktuj tę liczbę jako kierunek, nie jako rozliczenie.</p>
+    `;
+  }
+}
+
+function refreshFairness() {
+  const key = `${state.operatorId}|${state.currentGroup}|${state.phases}`;
+  if (state.fairness !== null && state.fairnessKey === key) {
+    renderFairness();
+    return;
+  }
+
+  el('fairness-intro').textContent = 'Liczę panel innych gospodarstw…';
+  el('fairness-rows').innerHTML = '';
+
+  // After the report paints, so the first number is never held back by the
+  // panel.
+  clearTimeout(fairnessTimer);
+  fairnessTimer = setTimeout(() => {
+    state.fairness = fairnessFor({
+      data: state.data,
+      operatorId: state.operatorId,
+      currentGroup: state.currentGroup,
+      phases: state.phases,
+      timeline: state.timeline,
+    });
+    state.fairnessKey = key;
+    renderFairness();
+  }, 30);
+}
+
+function renderFairness() {
+  const fairness = state.fairness;
+  el('fairness-intro').textContent =
+    `Panel ${fairness.panelSize} typowych gospodarstw, każde przy niezmienionym zużyciu. ` +
+    'Taryfa, która komuś podnosi rachunek, jest tu pokazana razem z tą osobą.';
+
+  el('fairness-rows').innerHTML = fairness.rows
+    .map((row) => {
+      const current = row.option.group === state.currentGroup;
+      const head = current
+        ? 'Twoja taryfa, punkt odniesienia'
+        : row.worse === 0
+          ? `${row.better} z ${fairness.panelSize} płaci mniej, nikomu nie podnosi rachunku`
+          : `${row.better} z ${fairness.panelSize} płaci mniej`;
+
+      // A long list of households is a paragraph nobody reads; the three
+      // dearest carry the point, and the count says the rest.
+      const shown = row.hurts.slice(0, 3);
+      const rest = row.hurts.length - shown.length;
+      const hurts = shown.length
+        ? `<p class="fairness-hurt">Więcej płaci: ${shown
+            .map((hurt) => `${hurt.name} (+${money(hurt.extra)})`)
+            .join(', ')}${rest > 0 ? ` i ${rest} ${rest === 1 ? 'inne gospodarstwo' : 'innych gospodarstw'}` : ''}.</p>`
+        : '';
+
+      return `<div class="fairness-row${current ? ' is-current' : ''}">
+        <div class="fairness-head"><strong>${tariffName(row.option)}</strong><span>${head}</span></div>
+        ${hurts}
+      </div>`;
+    })
+    .join('');
+}
+
+/* ---------------------------------------------------------------- day plan */
+
+function renderDay() {
+  el('day-source').textContent = `Cena energii co kwadrans, ${state.day.meta.day}. Źródło: ${state.day.meta.source}.`;
+
+  el('stats').innerHTML = renderDayStats();
+  renderAppliancePicker();
+  renderPlan();
+}
+
+function renderDayStats() {
   const s = state.stats;
-  el('stats').innerHTML = `
+  return `
     <div class="stat"><span class="stat-label">Najtaniej</span><strong>${zlPerMwh(s.min)}</strong><span class="stat-note">o ${slotLabel(s.minSlot)}</span></div>
     <div class="stat"><span class="stat-label">Najdrożej</span><strong>${zlPerMwh(s.max)}</strong><span class="stat-note">o ${slotLabel(s.maxSlot)}</span></div>
     <div class="stat"><span class="stat-label">Średnio</span><strong>${zlPerMwh(s.mean)}</strong><span class="stat-note">z 96 kwadransów</span></div>
@@ -65,7 +368,7 @@ function renderAppliancePicker() {
     if (input.type !== 'checkbox') return;
     if (input.checked) state.selected.add(input.value);
     else state.selected.delete(input.value);
-    render();
+    renderPlan();
   });
 }
 
@@ -73,13 +376,15 @@ function activeAppliances() {
   return APPLIANCES.filter((a) => state.selected.has(a.id));
 }
 
-function render() {
+function renderPlan() {
   const appliances = activeAppliances();
   const prices = state.prices;
 
   const naive = planFixed(prices, NAIVE_TIMES, appliances);
   const planned = planDay(prices, appliances);
   const saving = naive.cost - planned.cost;
+  state.lastNaive = naive;
+  state.lastPlanned = planned;
 
   renderChart(naive, planned, appliances);
 
@@ -103,7 +408,7 @@ function render() {
       <div><span class="stat-label">Z planem</span><strong>${money(planned.cost)}</strong></div>
       <div class="saving"><span class="stat-label">Tego dnia</span><strong>−${money(saving)}</strong><span class="stat-note">${percent}% mniej</span></div>
     </div>
-    <p class="fineprint">Liczby dotyczą wyłącznie energii czynnej w cenie RCE. Opłaty sieciowe i stałe dochodzą osobno — patrz plan w PLAN.md.</p>
+    <p class="fineprint">Liczby dotyczą wyłącznie energii czynnej w cenie RCE, więc pokazują sam efekt przesunięcia. Opłaty sieciowe i stałe dochodzą osobno i są w raporcie roku.</p>
   `;
 
   el('empty').hidden = appliances.length > 0;
@@ -169,7 +474,10 @@ function renderChart(naive, planned, appliances) {
     <div class="legend">
       <span><i class="swatch swatch-naive"></i>bez planu</span>
       ${appliances
-        .map((a) => `<span><i class="swatch" style="background:${applianceColor(a.id)}33;border:1px solid ${applianceColor(a.id)}"></i>${a.name.toLowerCase()}</span>`)
+        .map(
+          (a) =>
+            `<span><i class="swatch" style="background:${applianceColor(a.id)}33;border:1px solid ${applianceColor(a.id)}"></i>${a.name.toLowerCase()}</span>`,
+        )
         .join('')}
     </div>
   `;

@@ -4,7 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Przesuń Prąd — planer taniej energii</title>
-    <meta name="description" content="Policz, ile zapłacisz za prąd w każdej taryfie i przełóż pranie, zmywanie i ładowanie auta na godziny, w których energia jest najtańsza." />
+    <meta
+      name="description"
+      content="Policz, ile zapłacisz za prąd w każdej taryfie i przełóż pranie, zmywanie i ładowanie auta na godziny, w których energia jest najtańsza."
+    />
     <link rel="stylesheet" href="./src/styles.css" />
   </head>
   <body>
@@ -13,46 +16,106 @@
         <p class="kicker">Hack Heroes 2026 · energia</p>
         <h1>Przesuń Prąd</h1>
         <p class="lede">
-          Cena prądu w Polsce zmienia się co kwadrans. Ten sam dom może zapłacić kilka razy więcej
-          albo kilka razy mniej — zależnie od tego, <em>kiedy</em> włączy pralkę.
+          Ten sam dom może zapłacić za prąd o kilkadziesiąt, a czasem kilkaset złotych więcej albo
+          mniej w roku. Zależy to od taryfy i od tego, <em>kiedy</em> włącza się pralkę. Ten raport
+          liczy jedno i drugie na prawdziwym roku cen energii.
         </p>
-        <p class="source">Dane: <span id="source">wczytywanie…</span></p>
       </header>
 
-      <section class="card" aria-label="Statystyki dnia">
+      <div class="layout">
+        <section class="card" aria-labelledby="profile-title">
+          <h2 id="profile-title">Twój dom</h2>
+          <form id="answers" class="questions"></form>
+          <div class="basis">
+            <label class="field">
+              <span>Operator</span>
+              <select id="operator"></select>
+            </label>
+            <label class="field">
+              <span>Taryfa na fakturze</span>
+              <select id="current-group"></select>
+            </label>
+            <label class="field">
+              <span>Instalacja</span>
+              <select id="phases">
+                <option value="singlePhase">Jednofazowa</option>
+                <option value="threePhase">Trójfazowa</option>
+              </select>
+            </label>
+          </div>
+          <p class="fineprint" id="profile-note">Zużycie liczymy modelem z Twoich odpowiedzi.</p>
+        </section>
+
+        <section class="card" id="report-card" aria-labelledby="report-title" aria-busy="true">
+          <h2 id="report-title">Raport roku</h2>
+          <p class="headline" id="headline">Liczę Twój rok…</p>
+          <p class="headline-note" id="subline"></p>
+          <p class="assumption" id="assumption">przy niezmienionym zużyciu</p>
+
+          <div id="report-stats" class="stats"></div>
+
+          <table class="plan tariffs" id="tariffs">
+            <caption id="tariff-caption">
+              Brutto w roku, przy niezmienionym zużyciu
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Taryfa</th>
+                <th scope="col" class="col-number">Rok</th>
+                <th scope="col" class="col-number">Różnica</th>
+                <th scope="col" class="col-zones">Strefy</th>
+              </tr>
+            </thead>
+            <tbody id="tariff-rows"></tbody>
+          </table>
+          <p class="fineprint" id="elsewhere"></p>
+
+          <details class="co2" id="co2">
+            <summary id="co2-summary">CO₂ z sieci</summary>
+            <div id="co2-body"></div>
+          </details>
+
+          <div class="fairness" id="fairness" aria-live="polite">
+            <h3>Komu ta taryfa szkodzi?</h3>
+            <p class="fineprint" id="fairness-intro"></p>
+            <div id="fairness-rows"></div>
+          </div>
+        </section>
+      </div>
+
+      <section class="card" aria-labelledby="day-title">
+        <h2 id="day-title">Plan na dzień</h2>
+        <p class="fineprint" id="day-source"></p>
         <div id="stats" class="stats"></div>
-      </section>
-
-      <section class="card">
-        <h2>Cena energii w ciągu doby</h2>
         <div id="chart" class="chart"></div>
-      </section>
-
-      <section class="card">
-        <h2>Co chcesz przesunąć?</h2>
+        <h3 class="subhead">Co chcesz przesunąć?</h3>
         <div id="appliances" class="chips"></div>
         <p id="empty" class="fineprint" hidden>Wybierz przynajmniej jedno urządzenie.</p>
-      </section>
-
-      <section class="card" id="plan-card">
-        <h2>Plan na ten dzień</h2>
-        <table class="plan">
-          <thead>
-            <tr><th scope="col">Urządzenie</th><th scope="col">Godziny</th><th scope="col" class="col-energy">Energia</th><th scope="col">Koszt energii</th></tr>
-          </thead>
-          <tbody id="plan"></tbody>
-        </table>
-        <div id="summary" class="summary"></div>
+        <div id="plan-card">
+          <table class="plan">
+            <thead>
+              <tr>
+                <th scope="col">Urządzenie</th>
+                <th scope="col">Godziny</th>
+                <th scope="col" class="col-energy">Energia</th>
+                <th scope="col">Koszt energii</th>
+              </tr>
+            </thead>
+            <tbody id="plan"></tbody>
+          </table>
+          <div id="summary" class="summary"></div>
+        </div>
       </section>
 
       <footer class="footer">
         <p>
-          Wersja szkieletowa. Algorytm wybiera najtańsze dopuszczalne okno dla każdego urządzenia
-          osobno; wspólny limit mocy i opłaty sieciowe dojdą w kolejnych iteracjach.
+          Wersja rozwojowa. Raport liczy taryfy regulowane na roku 2025 z PSE; taryfa dynamiczna i
+          wspólny limit mocy są w planie.
         </p>
         <p class="sources">
           Dane: PSE — ceny dnia następnego (RCE) i zapotrzebowanie KSE,
           <a href="https://api.raporty.pse.pl/">api.raporty.pse.pl</a>.
+          Taryfy: dokumenty taryfowe TAURON Dystrybucja i PGE Dystrybucja zatwierdzone przez URE.
           Miks wytwórczy i intensywność emisji: <a href="https://energy-charts.info/">energy-charts.info</a>
           / Fraunhofer ISE, licencja <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.
         </p>
