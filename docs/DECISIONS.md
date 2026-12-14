@@ -903,3 +903,68 @@ visible. The request is one more network call on load, made after the report has
 page is fully functional without it. `npm run tomorrow` runs the same parser from the terminal so
 the live path can be checked without a browser; `test/tomorrow.test.js` pins the slot arithmetic,
 the refusals and every sentence.
+
+## 2026-12-14 — On a phone the report comes first, and the form carries its own result
+
+**Decision.** The report card is now **before** the questionnaire in the document, and the wide
+layout puts it back on the right with `grid-template-areas` (`index.html`, `.layout` in
+`src/styles.css`). The form carries a result strip — `#live-result`, `Najtaniej: G12w · −118,32 zł
+w roku` — pinned to the top of its own card below 980 px. Under the headline the report prints the
+house the number describes (`describeHousehold` in `src/lib/profile.js`).
+
+**Why.** At 390 px the page stacked the form first and the report second, so the product's one
+number began **1 998 px** down: two and a half screens of questions before a figure, and a judge on
+a phone saw a form, not a planner. The number is the product and the form is the parameter panel,
+so the order is the other way round on a phone: hero, the sentence with the złoty figure, then the
+questions. The wide layout is unchanged in what it shows — the questions on the left, the report on
+the right — because there both are on one screen and the "changed answer moves a visible number"
+interaction the page was built around still holds.
+
+**Why the strip exists.** Reordering alone would have broken that interaction on a phone: the
+figure would sit above a 1 660 px form, so an answer changed at the bottom would move something
+nobody can see. The strip is inside the profile card, so it follows the scroll through the form and
+leaves with the card; it is recomputed by the same `renderReport` call as the headline, so it cannot
+disagree with it. It is also the page's `aria-live` region: below 980 px it is visible, above it is
+clipped to a pixel, so a screen reader hears the new result at any width while a wide screen shows
+the same figure in the report beside the form and does not need it twice.
+
+**Why the order is in the DOM and not in `order:`.** CSS `order` would have reordered the picture
+and left the focus and reading order on the old one: a keyboard user would tab into a form that is
+below the number they just read. The report is first for everybody; the grid decides where it sits.
+
+**Why the household caption.** The report is now the first thing a phone reader sees, and a
+sentence about G12w means nothing without knowing whose house it is. `describeHousehold` names only
+what shapes the number — a second heating system only when it differs from the first, a car or a
+roof only when there is one — because `describeAnswers`, which the CLI prints, lists the absent
+answers too and is a line and a half longer.
+
+**Cost.** The strip is a second place the same figure appears, and while it is stuck it covers the
+top ~40 px of the form as it scrolls under — the price of every sticky header. `scroll-margin-top`
+keeps a question scrolled to by keyboard focus below it. The DOM reorder means the report's
+`<details>` toggles come before the form in the tab order, which is the reading order a screen
+reader gets: the answer, then what it was computed from.
+
+**Rejected.** *A `<details>` that collapses the questionnaire on a phone* — opening it pushes the
+report 1 600 px down again, which is the problem it would have solved. *A sticky headline inside
+the report card* — a sticky box is bounded by its own card, and the report's card ends before the
+form begins. *A floating result bar at the bottom of the viewport* — it covers the thumb's own
+targets and needs a scroll observer to know when to appear. *Duplicating the headline sentence in
+the strip* — it is 90 characters and would be three lines of a 390 px screen.
+
+## 2026-12-14 — The phone floor is 320 px, and a chip is the focus ring's unit
+
+**Decision.** The tariff table keeps every column down to 320 px: below 360 px its badge moves
+under the tariff name and its figures lose a size (`src/styles.css`). Keyboard focus is drawn with
+a 2 px amber outline on the control — and on the chip pill, not on the 13 px radio inside it. The
+day card's switch is a 44 px pill instead of a 22 px underlined phrase. The day's price stats set
+their unit in a smaller span, so `1 840 zł/MWh` stays on one line, and the peak-to-trough ratio
+prints a Polish decimal comma (`3,7×`, not `3.7×`).
+
+**Why.** At 320 px the report card scrolled sideways by 37 px: the table's minimum width came from
+the tariff name and its badge on one line, and the smallest phones still in use are 320 px wide.
+A ring around a radio button 13 px across does not tell a keyboard user which pill they are on, and
+the day switch was the one control on the page under 24 px in either direction. The comma is the
+one number on the page that was printed with a dot.
+
+**Cost.** Below 360 px the table's rows are taller and its figures a size smaller; both were
+checked by screenshot at 320 px, where the document now measures 320 of 320.

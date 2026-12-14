@@ -3,9 +3,9 @@
 The backlog the loop executes, in order. One item per iteration unless an item is trivial.
 Every item ends with something checkable — a command, a number, or a rendered screen.
 
-**Next three:** the design pass, one screen that reads on a 390 px phone · the five-minute demo
-recorded against the script in `CONCEPT.md` · the submission form filled in with the repository,
-the app address and the ten-minute install note.
+**Next three:** the five-minute demo recorded against the script in `CONCEPT.md` · the submission
+form filled in with the repository, the app address and the ten-minute install note · the day card's
+hour labels on a clock-change day, the last item that draws something it cannot label.
 
 ## Where the project is
 
@@ -27,11 +27,11 @@ heat-pump house 29,29 kWh, and the card prints the model's error on 351 held-out
 seasonal-naive baseline's (0,4% against 1,5% for the flat; 3,1% against 4,6% for the same method on
 the real national load year). The whole of 2025 is bundled three times, slot for slot on the same
 35 040 quarter-hours: 239 kB of day-ahead prices, 309 kB of national load and 242 kB of grid carbon
-intensity, each with a script that rebuilds it and a test that pins it. 210 tests pass with no
+intensity, each with a script that rebuilds it and a test that pins it. 211 tests pass with no
 install step, in a few seconds. The page is live at <https://morawskidotmy.github.io/hh27/>.
 
 ```bash
-npm test              # 210 tests, node --test
+npm test              # 211 tests, node --test
 npm run dev           # http://localhost:5173
 npm run audit         # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
@@ -104,9 +104,14 @@ wash and the dishwasher put **11,09 kW** on an 11 kW connection and break it in 
 of the year; the plan peaks at 10,56 kW and breaks nothing. On a flat tariff the plan is worth
 exactly nothing, which is the point of a zone tariff and the reason the report shows both.
 
-**The report screen.** The page opens on the eight questions and the report side by side, so a
+**The report screen.** On a wide screen the eight questions and the report sit side by side, so a
 changed answer moves a number that is already on screen: **67 ms** per answer in the browser,
-14 ms of which is the background forecast the fuse is checked against.
+14 ms of which is the background forecast the fuse is checked against. On a phone the report comes
+first and the questions after it, because the number is the product: the report card is 316 px down
+instead of 1 998 px, and the form carries a strip with the cheapest tariff and what the switch is
+worth, pinned to its top so an answer changed at the bottom still moves a visible figure. Under the
+headline sits the house the number describes — `4 osoby · mieszkanie · ciepło systemowe · płyta
+elektryczna · pralka i zmywarka` — and the strip is the page's polite live region at both widths.
 The headline, the ranked list and the *przy niezmienionym zużyciu* label all sit above the fold
 at 1100 px (headline at 316 px, label at 468 px, table at 769 px in a 900 px viewport). The flat
 of four reads **118,32 zł** a year cheaper on G12w than on its own G11, the same figure
@@ -223,7 +228,7 @@ they part.
 
 ## Phase 5 — the submission
 
-- [ ] Design pass — one screen that reads on a 390 px phone, checked by screenshot at 390 and 1100 px. The day table was the last thing pushing the page sideways (11 px of scroll at 390 px with the car row); tighter cells fixed it and the page now measures 390 of 390 in all three day-card states, so what is left is the pass itself: the report card's headline and fairness list at 390 px, the chips, and the footer
+- [x] Design pass — the report comes first on a phone and the questions after it (DOM order, with `grid-template-areas` at 980 px keeping the wide layout), because at 390 px the number the product exists for began **1 998 px** down and now begins at **316 px**; the form carries `#live-result`, a strip with the cheapest tariff and what the switch is worth, pinned to the top of its card below 980 px and clipped to a pixel above it, so the same figure is the page's polite live region at both widths; the report prints the house it describes (`describeHousehold`: `4 osoby · mieszkanie · ciepło systemowe · płyta elektryczna · pralka i zmywarka`); the tariff table keeps every column down to 320 px (badge under the name and figures a size smaller below 360 px, where the document now measures **320 of 320** instead of scrolling 37 px sideways); keyboard focus is a 2 px amber ring on the chip pill rather than on the 13 px radio inside it; the day switch is a 44 px pill instead of a 22 px phrase; the day's prices set their unit smaller so `1 840 zł/MWh` stays on one line, and the peak-to-trough ratio prints `3,7×` with a Polish comma; the fairness panel no longer re-writes identical markup on every answer change, so the live region does not announce it twice. Checked by screenshot at 320, 390, 980 and 1100 px in the live-day, sample-day and empty states, with no console errors and no sideways scroll; `npm test` 211 tests
 - [x] Scale view — `src/lib/scale.js` multiplies the household's own year plan by 1 000, 10 000 or 100 000 and subtracts it from the bundled PSE load year, slot for slot. A hundred thousand flats of four take **203 MW** off the grid at 20:00, when the wash and the dishwasher overlap, against the **20 221 MW** the country draws at that time of day on average — **1,0%** — and move **34,4 GWh** out of the 17:00–21:00 window in the year, 344 kWh each; the heat-pump house with a car takes **923 MW**, **4,6%**, because 7,2 kW of charger leaves the evening. The card also reports what the number is not: the record evening of 2025 peaked at **17:00** (25 211 MW), before these households draw anything, so subtracting their load there would be subtracting zero; the annual mean evening profile peaks at **19:30**, which is where the wash is. `test/scale.test.js` derives the arithmetic on a hand-built day (a thousand households moving 1 kW is 1 MW and 1 MWh), pins the bundled numbers, and checks that the relief scales exactly with the count and that nothing appears from nowhere
 - [x] Deploy to GitHub Pages at a public address and put the link in the README — <https://morawskidotmy.github.io/hh27/>, served from `main` at the repository root with no build step, all eight files the page fetches answer 200 from the live host, and the address is in `README.md`
 - [ ] Record the five-minute demo following the script in `CONCEPT.md`

@@ -28,7 +28,7 @@ npm run dev     # http://localhost:5173
 ## Test it
 
 ```bash
-npm test        # node --test, 210 tests, a few seconds
+npm test        # node --test, 211 tests, a few seconds
 npm run audit   # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
 npm run plan    # a year of cycles placed under a deadline and the household's fuse
@@ -64,10 +64,15 @@ prices that year under every tariff of the operator the household is on:
 - **the year report**, and it is the first thing on the page: one sentence with a złoty figure —
   *"Na G12w zapłacisz o 118,32 zł mniej niż dziś na G11, przy niezmienionym zużyciu"* — then the
   current bill, the cheapest one, the difference and the metered year, then every tariff ranked
-  with the zone split, then the CO₂ estimate with its method one tap away. The questions sit in
-  a column beside it at 980 px and wider, so a changed answer moves a number that is already on
-  screen: 67 ms per answer, because `src/lib/calendar.js` answers the local calendar once per
-  timeline instead of once per slot, and 14 ms of it is the background forecast the fuse needs;
+  with the zone split, then the CO₂ estimate with its method one tap away. Under the sentence sits
+  the house it describes — `4 osoby · mieszkanie · ciepło systemowe · płyta elektryczna · pralka i
+  zmywarka` — so the figure explains itself on a phone, where the report comes first and the
+  questions after it; the questions sit in a column beside it at 980 px and wider, and either way
+  a changed answer moves a number that is already on screen — 67 ms per answer, because
+  `src/lib/calendar.js` answers the local calendar once per timeline instead of once per slot, and
+  14 ms of it is the background forecast the fuse needs. On a phone the form carries that number
+  on a strip pinned to its top, so an answer changed at the bottom of a 1 660 px questionnaire
+  still moves a visible figure;
 - **the dynamic contract, priced off the real year**: TAURON's cennik is RDN Fixing I plus
   8,42 gr/kWh netto, which is the seller's published 0,1097 zł/kWh brutto once excise and VAT
   are counted — a reconciliation the tests pin to the grosz. At unchanged habits it costs the
