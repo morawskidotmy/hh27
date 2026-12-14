@@ -1023,3 +1023,45 @@ the number above it is the day's own, and the marks are decorative. And the two 
 still two days a year: this buys correctness on 2027-03-28 and 2027-10-31, which the judging window
 of December–January never sees — it was worth doing because the alternative was a documented hole in
 the one screen that draws a real published day.
+
+## 2026-12-14 — G14dynamic is billed off the settled compass, not the forecast
+
+**Decision.** Bundle PSE's *Energetyczny kompas* as a fourth dense year
+(`src/data/compass-2025.csv`, one class per quarter-hour) and bill TAURON's G14dynamic network
+group from it: `zonesFor` takes the compass for a tariff whose `zoneSource` is `compass`, and
+`g14OptionFor` pairs the seller's cennik with that group, so the report ranks *Ceny Dynamiczne ·
+sieć G14dynamic* as its own row.
+
+**Why.** The group is the one tariff whose price depends on when the household uses electricity
+rather than on the clock, and until now the product transcribed its four rates and admitted it
+could not price them. The compass turned out to be fetchable for a whole year from
+`api.raporty.pse.pl/api/pdgsz`, which is the same API, the same shape of year and the same
+one-request-per-day fetch the two PSE years already use — so the last hole in the audit closed for
+one script, one codec and one optional argument. The result is not a footnote: on 2025 the flat of
+four pays **3 176,39 zł** on the pairing against **3 336,44 zł** on G11, because 76% of its
+kilowatt-hours land in S2, which the tariff charges 0,0893 zł/kWh instead of G11's flat 0,2464.
+
+**The settled value, not the morning's forecast.** PSE republishes the compass as the system moves,
+and TAURON's G14dynamic page says the zones used for settlement are the ones fixed after the day
+ends. The bundle therefore keeps the rows the API marks `is_active` and, where PSE repeats an hour,
+the latest publication. Using the first forecast of the day would have been easier to fetch and
+would have priced a household against a schedule it was never billed on.
+
+**Rejected.** *A synthetic zone schedule* (S3 = 17:00–21:00 on workdays) — it would look like data
+and be a guess, and the whole point of the compass is that the hours are the system's, not ours.
+*Billing only the energy side and saying the network is unknown* — that was the previous iteration's
+honest gap, and it left the product unable to answer its own question for the cheapest tariff it
+knows. *Pricing the compass from the 2026 algorithm's year* — 2026 is not over and the audit's other
+three years are 2025, so the bill would mix two compass definitions; a 20-day sample of 2026 is
+recorded in `DATA.md` as the check that the mix has not moved instead. *Treating the four classes as
+a second CO₂-like axis of the scheduler* — the plan is still solved on the exchange price, and the
+card says so; chasing S1 hours with the network rate in the objective is a separate change.
+
+**Cost.** The audit now prints five or six rows instead of four or five, and the winner is a tariff
+that requires a remote-read meter and accepts 2,3756 zł/kWh in the hours PSE demands a reduction.
+The report says both, names the household in the fairness panel that pays more (**152,23 zł** for the
+five-person heat-pump house with 6 kWp), and keeps the G11-network dynamic row beside it so the two
+readings of the same cennik are visible. The plan's saving on the compass row is deliberately smaller
+than it could be — it is what the exchange-priced plan is worth, not what a compass-aware one would
+be. And the bundled compass ages like the other years: `npm run fetch:compass -- --year 2025`
+rebuilds it in about two minutes.

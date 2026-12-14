@@ -28,7 +28,7 @@ npm run dev     # http://localhost:5173
 ## Test it
 
 ```bash
-npm test        # node --test, 218 tests, a few seconds
+npm test        # node --test, 228 tests, a few seconds
 npm run audit   # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
 npm run plan    # a year of cycles placed under a deadline and the household's fuse
@@ -42,7 +42,7 @@ There are no runtime dependencies, so a clean clone runs without `npm install`.
 
 ## Refresh the data
 
-The app reads only the files in `src/data/`. They are snapshots, and four commands
+The app reads only the files in `src/data/`. They are snapshots, and five commands
 regenerate and check them:
 
 ```bash
@@ -50,6 +50,7 @@ npm run fetch:prices -- --year 2025   # a year of PSE prices, about 90 seconds
 npm run fetch:load -- --year 2025     # a year of national load, the same shape
 npm run fetch:carbon -- --year 2025   # a year of grid carbon intensity, one request
 npm run fetch:day -- --date 2026-12-13  # one day of prices and its carbon intensity
+npm run fetch:compass -- --year 2025     # the compass year, 365 requests, about two minutes
 npm run verify:data                   # re-fetch 9 days and compare to the last decimal
 ```
 
@@ -81,12 +82,23 @@ prices that year under every tariff of the operator the household is on:
   number load shifting has to win back, and the report states it instead of hiding it. The
   `<details>` under the table carries the markup, the household's own average price, the share
   of its kWh taken at negative exchange prices, the reason hourly settlement moves nothing on
-  an hourly profile, and why the G14dynamic network classes are transcribed but not billed;
+  an hourly profile;
+- **the same cennik on a network that follows the grid**: TAURON's G14dynamic group replaces the
+  clock with PSE's *Energetyczny kompas* — four classes, 0,0224 zł/kWh when the system has spare
+  power and 2,3756 when it demands a reduction — and `src/data/compass-2025.csv` bundles the class
+  of all 35 040 quarter-hours of 2025. On it the flat of four pays **3 176,39 zł**, **160,05 zł**
+  less than on G11 and 41,73 zł less than on G12w, because **76% of its kWh land in S2** at
+  0,0893 zł/kWh against G11's flat 0,2464. The row is in the table, the `<details>` prints the
+  four rates, where the household's own kilowatt-hours landed, what the network costs there and
+  the conditions — a remote-read meter and a class that can cost 2,3756 zł/kWh. The fairness
+  panel keeps it honest: 7 of 8 households pay less and the five-person heat-pump house with
+  6 kWp pays **152,23 zł more**;
 - **the fairness view**: the same tariffs priced for eight representative households, so the
   report says who a recommendation would hurt. On the 2026 TAURON table G12w is dearer for
   nobody in the panel, while G12 costs one household 15,40 zł more — a five-person flat that
   cooks on gas — and the report names it. The dynamic contract is dearer for all eight at
-  unchanged consumption, from 114,95 zł to 1 685,61 zł;
+  unchanged consumption, from 114,95 zł to 1 685,61 zł, while the same cennik on G14dynamic is
+  cheaper for seven of them;
 - **the plan, under a deadline and a fuse**: `src/lib/schedule.js` places each cycle inside its
   window — the wash finishes by 23:00, the car is full by 07:00 — and never lets the household
   plus its background draw more than the connection allows, 5,75 kW for a flat and 11 kW for a
@@ -201,9 +213,9 @@ prices that year under every tariff of the operator the household is on:
   boundary is where the tariff says it is in Polish local time, and that the fast calendar
   agrees with the readable date functions on all 35 040 slots of 2025.
 
-It is a working calculator with one gap left in the open: the dynamic contract is priced on the
-household's current distribution group, because the G14dynamic zones come from a compass PSE
-publishes a day ahead and that history is not bundled. The plan card no longer shows one fixed day:
+It is a working calculator with no gap left in the tariff table: the dynamic contract is priced
+twice, on the household's current distribution group and on G14dynamic, whose zones are PSE's
+Energetyczny kompas bundled as a fourth year. The plan card no longer shows one fixed day:
 it reads the curve PSE published for tomorrow and says which of its two sides is a forecast, falling
 back to the bundled day when there is no network. The consumption year is no longer one of the gaps:
 a household can upload its own export and the report is priced on it, and the day's background is a
@@ -218,6 +230,7 @@ src/lib/series.js     the bundled years: the dense CSV codec and the slot timeli
 src/lib/prices.js     price series, window cost, cheapest window
 src/lib/load.js       the national load year, same codec under its own column
 src/lib/carbon.js     the fuel factors, the method, and one quarter-hour's intensity
+src/lib/compass.js    PSE's Energetyczny Kompas: the four classes and a year of them
 src/lib/schedule.js   cycles, windows, the fuse, and an exact constrained search
 src/lib/tradeoff.js   the złoty/CO₂ shadow price, the slider, and the sentence under it
 src/lib/explain.js    why each appliance stands where the plan puts it, and what it beat
@@ -245,6 +258,7 @@ scripts/fetch-prices.mjs   rebuild a year of prices from PSE
 scripts/fetch-load.mjs     rebuild a year of national load from PSE
 scripts/fetch-carbon.mjs   derive a year of carbon intensity from the generation mix
 scripts/fetch-day.mjs      rebuild the bundled day: PSE prices and its carbon intensity
+scripts/fetch-compass.mjs  rebuild the compass year: the settled class of every hour
 scripts/tomorrow.mjs       read tomorrow's published curve the way the plan card reads it
 scripts/make-meter-sample.mjs  rebuild the synthetic export the page offers to try
 scripts/verify-prices.mjs  check the bundled prices against the live API
@@ -270,6 +284,10 @@ licence notes are in [`docs/research/DATA.md`](docs/research/DATA.md).
   cennik (the RDN Fixing I index and the seller's addition) and the operator's G14dynamic
   classes. The rates, the zone hours and the caveats are in
   [`docs/research/DATA.md`](docs/research/DATA.md) §4.
+- **Energetyczny kompas**: PSE `pdgsz`, hourly, bundled as the class of every quarter-hour of 2025
+  — the zone schedule G14dynamic is billed on, with the settled value of each hour kept. Source,
+  class shares and the fetch script are in
+  [`docs/research/DATA.md`](docs/research/DATA.md) §5.
 
 No API keys, no paid services, no LLM calls, no personal data leaving the browser.
 

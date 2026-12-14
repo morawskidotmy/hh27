@@ -390,21 +390,30 @@ bill. The report says exactly that instead of claiming a precision it does not h
 `test/dynamic.test.js` shows the two settlements do differ once a profile varies inside the
 hour. A meter import is where that would start to matter.
 
-**The network side, G14dynamic, is transcribed but not billed.** TAURON Dystrybucja's 2026
+**The network side, G14dynamic, is billed off the compass.** TAURON Dystrybucja's 2026
 tariff puts four usage classes in place of the usual zones, netto per kWh: **S1 zalecane
 użytkowanie 0,0224**, **S2 normalne 0,0893**, **S3 zalecane oszczędzanie 0,3881**,
 **S4 wymagane ograniczenie 2,3756**, with the same standing charge as G11 (7,38 / 10,86) and
-the same 4,56 abonament. On the flat of four's 2 880 kWh the four classes would come to
-**64,51 / 257,18 / 1 117,73 / 6 841,73 zł** netto against G11's **709,63 zł** — a spread wide
-enough to be the product's whole argument, if the hours were knowable. They are not: which
-hours are S1 to S4 is published by PSE in *Energetyczny kompas* a day ahead and changes
-daily, and that history is not bundled. The interface says so rather than inventing a
-schedule.
+the same 4,56 abonament. The tariff itself says the fixed network component for group G is
+charged per month, so there is no per-kWh addition to the four class rates.
+
+The hours come from PSE's *Energetyczny kompas*, bundled as a year in
+`src/data/compass-2025.csv` (see §5), and the pairing of the cennik with the group is
+what a household on G14dynamic actually buys. On the flat of four's 2 880 kWh the classes
+land at **S2 76%, S3 12%, S1 12%, S4 0%** of its energy, which is **424,59 zł brutto** of
+network instead of G11's **872,85** — a bill of **3 176,39 zł** against **3 336,44** on G11
+and **3 218,12** on G12w. The saving of **160,05 zł** is the largest the audit finds for that
+household, and it is not free: the 12% of its year that lands in S3 is charged 0,3881 zł/kWh,
+and S4 costs 2,3756. The fairness panel keeps the product honest about it — 7 of 8
+representative households pay less, and the five-person heat-pump house with 6 kWp pays
+**152,23 zł more** because its winter evening is what it is.
 
 **PGE is not transcribed.** PGE Obrót sells a dynamic contract too, but two sources read on
 2026-12-14 disagree about its addition (0,1113 zł/kWh brutto on Selectra, 0,1052 on
 VoltValue citing URE), so `dynamicOptionFor` returns null for that operator and the audit
 shows no dynamic row there. A number with an error nobody can size is worse than a gap.
+PGE Dystrybucja also has no compass-driven group, so `g14OptionFor` returns null for it and
+a PGE report keeps its three regulated rows and no dynamic one.
 
 **What is deliberately not sized.** The bundled index is PSE's RCE, not TGE's Fixing I. They
 are the same day-ahead market, but different published series, and the difference between
@@ -420,12 +429,13 @@ sentence instead of estimating it. Bundling a year of Fixing I is the way to clo
 - From 1 October 2026 the *abonament* moved from the operator to the seller, at 4.59 zł
   netto for PGE Obrót (URE, 17 November 2026). The amount barely changes and we keep one
   figure for the year.
-- Only G11, G12 and G12w are transcribed as tariff groups, plus TAURON's dynamic cennik.
-  G13, G12n, G12as and G12e wait, as do Enea, Energa and Stoen.
-- The dynamic contract is priced on the household's **current** distribution group, because
-  that is what a household keeps when it changes only the energy price. G14dynamic, which
-  would make the network charge follow the compass, is transcribed in the same block and not
-  billed; see above.
+- Only G11, G12 and G12w are transcribed as tariff groups, plus TAURON's dynamic cennik
+  and the G14dynamic network group it is sold with. G13, G12n, G12as and G12e wait, as do
+  Enea, Energa and Stoen.
+- The dynamic contract is priced twice: on the household's **current** distribution group,
+  which is what a household keeps when it changes only the energy price, and on
+  **G14dynamic**, whose network charge follows the compass. The second is the offer the two
+  halves were built for, and the one the report ranks.
 - The **spread a household can act on is smaller than the spread in the table**. A household
   cannot choose its operator, so the comparison that matters is within one operator: on the
   stated 2 000 kWh shape, Tauron's three groups span 91 zł a year and PGE's span 170 zł,
@@ -433,7 +443,77 @@ sentence instead of estimating it. Bundling a year of Fixing I is the way to clo
   at all: the two regulated G11 energy prices differ by 0.12 gr per kWh, which is 2.40 zł netto on
   a 2 000 kWh year. The audit must therefore say *which* of these numbers is a choice.
 
-## 5. Market context worth quoting in the interface
+## 5. Energetyczny Kompas — PSE `pdgsz`
+
+```
+https://api.raporty.pse.pl/api/pdgsz?$filter=business_date eq '2025-06-10' and is_active eq true
+```
+
+PSE's *Energetyczny kompas* is the system operator's hourly recommendation for how the grid
+wants to be used, and it is the zone schedule of TAURON's G14dynamic group: the distribution
+tariff says in so many words that the time zones for G14dynamic are the ones in the compass.
+The API publishes it as one row per hour with a code in `usage_fcst`, which PSE's own
+endpoint map (`https://api.raporty.pse.pl/EndpointsMap.pdf`, page 5) spells out:
+
+| `usage_fcst` | PSE's wording                 | class | G14dynamic, netto |
+| ------------ | ----------------------------- | ----- | ----------------- |
+| 0            | ZALECANE UŻYTKOWANIE          | S1    | 0,0224 zł/kWh     |
+| 1            | NORMALNE UŻYTKOWANIE          | S2    | 0,0893 zł/kWh     |
+| 2            | ZALECANE OSZCZĘDZANIE         | S3    | 0,3881 zł/kWh     |
+| 3            | WYMAGANE OGRANICZENIE         | S4    | 2,3756 zł/kWh     |
+
+- Hourly, and `dtime_utc` is the **start** of the hour here — unlike the 15-minute price and
+  load entities, where it marks the end. Every hour covers four quarter-hours.
+- PSE revises the day's compass as the system moves, so a business date carries many rows per
+  hour. The rows the API marks `is_active` are the ones in force, and TAURON settles on the
+  zones fixed **after the day ended** (its G14dynamic page says so), so the bundle keeps the
+  settled value of each hour: `is_active eq true`, and the latest publication where PSE
+  repeats an hour.
+- A day is 24 hours, 23 on 2025-03-30 and 25 on 2025-10-26. The year is 35 040 quarter-hours
+  on the same timeline as the prices, the load and the carbon, so slot *i* is one instant in
+  all four files.
+- History reaches back to at least 2024-12-25; the year is fetched one business date per
+  request, like the two PSE years.
+
+### The bundled year, `src/data/compass-2025.csv`
+
+**69 kB, 35 040 slots**, one integer class per row, fetched 2026-12-14, `filled: 0`.
+
+| Class | Slots  | Share of the year | Mean RCE in those slots | Mean KSE load |
+| ----- | ------ | ----------------- | ----------------------- | ------------- |
+| S1    | 5 164  | **14,7%**         | **183,89 zł/MWh**       | 16 675 MW     |
+| S2    | 27 488 | **78,4%**         | 469,52                  | 18 115 MW     |
+| S3    | 2 376  | **6,8%**          | 678,69                  | 20 645 MW     |
+| S4    | 12     | 0,0%              | 1 212,98                | 19 118 MW     |
+
+The classes are where the tariff says they are: S1 sits on the cheapest, sunniest quarter-hours
+of the year (its mean price is a third of S2's), S3 on the evening peak, and the twelve S4
+quarter-hours are three hours of system stress — 2025-06-02 20:00 local, the year's highest
+price (**1 864,27 zł/MWh**), 2025-06-30 20:00 and 2025-09-20 19:00. `test/compass.test.js`
+asserts that ordering against the bundled price year rather than against the code that maps
+the codes, so a reversed mapping fails the suite.
+
+The share of S3 is the number that decides whether G14dynamic is cheap: at 0,3881 zł/kWh it
+costs more than G11's flat 0,2464, and a household would have to put roughly 60% of its
+kilowatt-hours into S3 hours to lose the network comparison outright. The compass of 2026
+looks like 2025's — a sample of 20 days across January, April, July, October and November
+2026 read 19% S1, 76% S2 and 5% S3 — so the finding is not an artefact of one algorithm;
+PSE changed how the compass is computed in 2026, and the change moved stability rather than
+the mix.
+
+Refresh and check:
+
+```bash
+npm run fetch:compass -- --year 2025   # 365 requests, about two minutes
+```
+
+The script refuses a `usage_fcst` outside 0-3, an hour that falls outside the year, or two
+hours claiming the same quarter-hour, and reads the file back through the codec before it
+declares success. `test/data.test.js` asserts the compass starts on the price timeline with
+the same slot count, and `test/compass.test.js` (10 tests) pins the class shares, the
+92- and 100-slot days, the bill arithmetic and the audit's own numbers.
+
+## 6. Market context worth quoting in the interface
 
 - Dynamic price contracts have been available to Polish households from every seller with
   at least 200 000 customers since **24 August 2024** (URE).
@@ -444,7 +524,7 @@ sentence instead of estimating it. Bundling a year of Fixing I is the way to clo
 - A dynamic contract means giving up the maximum-price protection that applied to
   households (500 zł/MWh net in 2025), so the downside is real and the tool must show it.
 
-## 6. What we deliberately do not use
+## 7. What we deliberately do not use
 
 - No API keys, no paid services, no LLM calls at runtime.
 - No live weather. A PV estimate uses a clear-sky model with a seasonal factor, and the

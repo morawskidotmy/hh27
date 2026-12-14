@@ -3,10 +3,9 @@
 The backlog the loop executes, in order. One item per iteration unless an item is trivial.
 Every item ends with something checkable — a command, a number, or a rendered screen.
 
-**Next three:** the five-minute demo recorded against the script in `CONCEPT.md` · the submission
-form filled in with the repository, the app address and the ten-minute install note · the competition
-rules read once more against the finished entry, and then the G14dynamic network classes priced off
-a bundled Energetyczny kompas year.
+**Next three:** the plan solved on G14dynamic's own marginal price (exchange plus class rate) instead
+of on the exchange alone · the five-minute demo recorded against the script in `CONCEPT.md` · the
+submission form filled in with the repository, the app address and the ten-minute install note.
 
 ## Where the project is
 
@@ -26,12 +25,13 @@ checked against a **forecast of the house's own background** for the plan's day,
 season of the household's year: the flat of four is 8,31 kWh with a 0,57 kW peak at 19:00, the
 heat-pump house 29,29 kWh, and the card prints the model's error on 351 held-out days next to a
 seasonal-naive baseline's (0,4% against 1,5% for the flat; 3,1% against 4,6% for the same method on
-the real national load year). The whole of 2025 is bundled three times, slot for slot on the same
-35 040 quarter-hours: 239 kB of day-ahead prices, 309 kB of national load and 242 kB of grid carbon
-intensity, each with a script that rebuilds it and a test that pins it. The day card plans the
+the real national load year). The whole of 2025 is bundled four times, slot for slot on the same
+35 040 quarter-hours: 239 kB of day-ahead prices, 309 kB of national load, 242 kB of grid carbon
+intensity and 69 kB of PSE's Energetyczny Kompas — the class of every quarter-hour, which is the zone
+schedule of G14dynamic — each with a script that rebuilds it and a test that pins it. The day card plans the
 published day for tomorrow, including the two days a year that change the clocks: a local day is
 92, 96 or 100 quarter-hours, and `src/lib/dayclock.js` reads every hour label, every appliance
-window and the chart's grid from the day's own start instant. 218 tests pass with no install step,
+window and the chart's grid from the day's own start instant. 228 tests pass with no install step,
 in a few seconds. The page is live at <https://morawskidotmy.github.io/hh27/>.
 
 ```bash
@@ -47,6 +47,7 @@ npm run audit -- --kwh 6000 --phases three
 npm run verify:data   # re-fetch 9 days from PSE (4 price, 5 load), compare to the last decimal
 npm run fetch:carbon  # rebuild the carbon year from one request, about three seconds
 npm run fetch:day     # rebuild the bundled day: PSE prices and its carbon, one request
+npm run fetch:compass # rebuild the compass year: the class of every hour, about two minutes
 npm run tomorrow      # tomorrow's published curve, read the way the plan card reads it
 npm run sample:meter  # rebuild the 90-day sample export the page offers to try
 ```
@@ -175,9 +176,15 @@ all eight once each household runs its own plan, the closest being the five-pers
 cooks on gas, 0,03 zł short. The heat-pump house with a car, which has 2 540 kWh of flexible
 load, recovers 91% of its own 1 048,76 zł premium and is still 98,81 zł short. Hourly settlement and the
 quarter-hour index agree to the grosz because the generated profile is hourly, and the
-report says so instead of claiming a precision the model lacks; the G14dynamic network
-classes (0,0224 to 2,3756 zł/kWh netto) are transcribed but not billed, because their hours
-come from PSE's Energetyczny kompas and that history is not bundled.
+report says so instead of claiming a precision the model lacks. **And the fourth row now has a
+fifth beside it, which is the one that wins**: Ceny Dynamiczne billed on G14dynamic, whose network
+charge follows PSE's Energetyczny Kompas instead of the clock. The flat of four puts **76% of its
+kWh in S2** at 0,0893 zł/kWh and 12% in S3 at 0,3881, so its network costs **424,59 zł** against
+G11's **872,85** and the year comes to **3 176,39 zł** — **160,05 zł** less than G11 and **41,73 zł**
+less than G12w. It is not free: 7 of the 8 panel households pay less, and the five-person heat-pump
+house with 6 kWp pays **152,23 zł more**. The compass year says S1 is 14,7% of the hours and S3 6,8%,
+S4 twelve quarter-hours in three stressed hours of June and September; the 2026 compass looks the
+same (19% / 5% on a 20-day sample), so the finding is not one algorithm's artefact.
 
 What the 2025 prices say, and what the product is built on: the year averages
 **441.87 zł/MWh**, ran from **−532.33** (19 June, 14:00) to **1 864.27** (2 June, 20:00),
@@ -212,7 +219,7 @@ they part.
 - [x] Confirm the licence for energy-charts data and record the attribution string in `DATA.md` and in the interface footer — the v2 response declares `CC BY 4.0 … attribution: energy-charts.info`, `DATA.md` §3 records it with the terms, and the footer credits *energy-charts.info / Fraunhofer ISE, CC BY 4.0*, checked by screenshot at 390 and 1100 px
 - [x] Transcribe 2026 tariffs for Tauron and PGE into `src/data/tariffs.json` — two sellers times three groups, each with the decision number, the source URL and the validity period of its URE document; `test/tariff.test.js` asserts every tariff prices every zone it can bill and carries both standing charges, and three published annual bills reproduce to the grosz. G13, G12n, G12as, G12e and G14dynamic are deliberately left out; `docs/DECISIONS.md` says why
 - [x] Bundle one real day with both of its curves — `scripts/fetch-day.mjs` writes `src/data/day-2026-12-13.json` from two requests on the same date: 96 quarter-hours of PSE price (424,21 to 2 078,71 zł/MWh, mean 989,77) and 96 of grid carbon intensity (616,99 to 804,39 g CO₂eq/kWh, mean 723,82) computed with the same factors as the year, so the chart and the slider describe one day rather than two. The 2026 mix needed the two factors `PLAN.md` had left open (offshore wind 12, battery 0), which is why `carbon-2025.csv` was regenerated with the same header — its values did not move. `test/tradeoff.test.js` pins the slot count, the start instant, both extremes and the licence
-- [x] A test that the bundled years are complete — `test/data.test.js`: all three files start on the same instant with 35 040 slots, 365 local days each, 96 slots per day except 92 on 2025-03-30 and 100 on 2025-10-26, no gap between consecutive instants, no load jump a system could not make, and the extremes of every year pinned
+- [x] A test that the bundled years are complete — `test/data.test.js`: all four files start on the same instant with 35 040 slots, 365 local days each, 96 slots per day except 92 on 2025-03-30 and 100 on 2025-10-26, no gap between consecutive instants, no load jump a system could not make, and the extremes of every year pinned
 
 ## Phase 2 — the household
 
@@ -225,9 +232,9 @@ they part.
 - [x] Cost engine: a profile and a tariff give a yearly bill — `src/lib/tariff.js` splits a year of quarter-hours into energy, network charge, three levies, excise, standing charge, capacity charge and abonament, then VAT on the whole; the three published annual bills match to the grosz, the capacity band reads the total to the watt-hour so a year of exactly 1 200 kWh stays in its band, and `npm run audit` prints the ranked bills for the generated household
 - [x] Audit across every bundled tariff and operator — the engine ranks them and `npm run audit` now prints the generated household's ranking with the gap against its own G11: **118,32 zł** for the flat of four, **449,41 zł** for the heat-pump house, against a **484,40 zł** spread across two operators that a household cannot choose between; the fairness view moves to the report screen
 - [x] Dynamic contract as a fourth option on the household's own operator — `sellers.tauron.dynamic` carries the cennik: RDN Fixing I plus 8,42 gr/kWh netto, which reproduces the seller's published 0,1097 zł/kWh brutto to the grosz, with the cennik's minimum price on the monthly average; `dynamicOptionFor` pairs it with the network group the household keeps, `billFor` prices it off the bundled year, and the audit shows it as a row with the index it would have paid. At unchanged habits it is dearer for all eight panel households (+114,95 to +1 685,61 zł) and **288,20 zł** for the flat of four, whose kWh would buy at 494,16 zł/MWh against the year's 441,87 — the number the scheduler now has to beat, and beats by 205,07 zł of it. Hourly and quarter-hour settlement agree to the grosz because the profile is hourly, and the report says so; the difference between PSE's RCE and TGE's Fixing I is stated as unsized rather than estimated. PGE has no row because two sources disagree about its markup
-- [ ] Price the network side under G14dynamic — the four classes are transcribed (0,0224 / 0,0893 / 0,3881 / 2,3756 zł/kWh netto) but not billed, because which hours are S1 to S4 is published by PSE in the Energetyczny kompas a day ahead; needs that history bundled like the price year, then the classes become a second axis of the plan
+- [x] Price the network side under G14dynamic — `src/data/compass-2025.csv` bundles PSE's Energetyczny Kompas (entity `pdgsz`) as a fourth dense year, 35 040 slots in 69 kB, holding the **settled** class of every hour (`is_active eq true`, latest publication where PSE repeats one) because the operator settles on the zones fixed after the day ends. The year divides **S1 14,7% / S2 78,4% / S3 6,8% / S4 12 slots**, and the ordering is checked against the bundled price year rather than against the code that maps the codes: S1 averages 183,89 zł/MWh, S2 469,52, S3 678,69, and the twelve S4 quarter-hours are the year's price extreme (2025-06-02 20:00, 1 864,27 zł/MWh). `src/lib/tariff.js` grows `zoneSource: 'compass'` and `g14OptionFor`, so the audit ranks *Ceny Dynamiczne · sieć G14dynamic*: the flat of four pays **3 176,39 zł**, **160,05 zł** less than G11 and 41,73 zł less than G12w, because 76% of its kWh land in S2 at 0,0893 zł/kWh — and the fairness panel says who loses (**152,23 zł** for the five-person heat-pump house with 6 kWp). The plan card and `npm run plan` price the same plan on the compass row too (**258,43 zł** a year), labelled as solved on the exchange price; `npm run fetch:compass` rebuilds the year in about two minutes, `test/compass.test.js` (10 tests) pins the shares, the class ordering, the bill arithmetic and the audit's numbers, and the report was checked in Chrome at 390 and 1100 px with no sideways scroll
 - [x] Fairness view — `src/lib/audit.js` prices a fixed panel of eight representative households under every candidate tariff and reports, per tariff, how many would pay less and which would pay more; on the TAURON 2026 table G12w hurts nobody in the panel while G12 costs the gas-cooking five-person flat **15,40 zł** a year, `test/audit.test.js` re-prices the named household independently and checks that every row accounts for all eight
-- [x] Report screen — the page opens on the eight questions beside the report; the headline carries the złoty figure and the *przy niezmienionym zużyciu* label, both above the fold at 1100 px; the ranked list marks the current and the cheapest tariff, the CO₂ figure carries its estimate label and a `<details>` method, and one answer change recomputes the report in **37 ms** in the browser, checked by screenshot at 390 and 1100 px and by scripted interaction (one person, a heat-pump house with a car and 6 kWp, the PGE operator, already-on-the-cheapest tariff, no appliances). The dynamic row shows the index it would have paid and a `<details>` with the markup, the household's own average against the year's, the negative-price share, the resolution and the G14dynamic caveat, re-checked by screenshot at 390 and 1100 px for the flat of four and for the heat-pump house
+- [x] Report screen — the page opens on the eight questions beside the report; the headline carries the złoty figure and the *przy niezmienionym zużyciu* label, both above the fold at 1100 px; the ranked list marks the current and the cheapest tariff, the CO₂ figure carries its estimate label and a `<details>` method, and one answer change recomputes the report in **37 ms** in the browser, checked by screenshot at 390 and 1100 px and by scripted interaction (one person, a heat-pump house with a car and 6 kWp, the PGE operator, already-on-the-cheapest tariff, no appliances). The dynamic row shows the index it would have paid and a `<details>` with the markup, the household's own average against the year's, the negative-price share and the resolution; since the compass was bundled it also carries the G14dynamic paragraph — the four rates, where the household's own kWh landed, what the network costs there against the current group, and the conditions — re-checked by screenshot at 390 and 1100 px for the flat of four and for the heat-pump house
 
 ## Phase 4 — the plan
 
