@@ -8,6 +8,9 @@ Entry for **Hack Heroes 2026** (XI edition), theme *Power Up! Zaprogramuj energi
 
 **Live:** <https://morawskidotmy.github.io/hh27/> — the same files, served by GitHub Pages.
 
+The submission text, the rubric mapping and the checklist against the competition rules are in
+[`docs/SUBMISSION.md`](docs/SUBMISSION.md).
+
 ## Why
 
 The Polish day-ahead price moved between **424 and 2 079 zł/MWh** on 2026-12-13 — a factor

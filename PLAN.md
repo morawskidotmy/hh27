@@ -4,10 +4,10 @@ The backlog the loop executes, in order. One item per iteration unless an item i
 Every item ends with something checkable — a command, a number, or a rendered screen.
 
 **Next three:** the five-minute demo recorded against the script in `CONCEPT.md`, with the numbers
-the page now shows · the submission form text committed in the repository (description, repository
-link, app address, the ten-minute install note) and the rules read once more against it · the day
-card, the last wall of prose on the page: two grey paragraphs above its stat strip where a label
-and a caption could carry the same three facts (the curve, the tariff, the compass window).
+the page now shows · register the team by 28 December and fill the submission form from
+`docs/SUBMISSION.md` · the day card, the last wall of prose on the page: two grey paragraphs above
+its stat strip where a label and a caption could carry the same three facts (the curve, the tariff,
+the compass window).
 
 ## Where the project is
 
@@ -300,7 +300,8 @@ they part.
 - [x] Deploy to GitHub Pages at a public address and put the link in the README — <https://morawskidotmy.github.io/hh27/>, served from `main` at the repository root with no build step, all eight files the page fetches answer 200 from the live host, and the address is in `README.md`
 - [x] The fairness panel as five lines, not six boxes — `fairnessCopy` in `src/lib/audit.js` gives one row per tariff: the name, `1 z 8 płaci więcej` or `8 z 8 płaci mniej`, and the dearest household it hurts (`5 osób, mieszkanie, gotowanie gazowe +15,40 zł`), labelled `Więcej płaci:` only when several are hurt, because there the count has already said how many. It was six boxes of prose — a name, a sentence and up to three households with their answers — **730 px** on a phone in the default state and **875 px** when the household is already on G12w; it is now **425** and **508** at 390 px and **360** and **382** at 1100 (from 493 and 621), with the counts on one right edge so the rows compare down a column. The panel stays visible rather than folding behind a `<details>`: it is the differentiator a juror looks for. The rows are a `<ul>`, so the accessibility tree reads five `listitem`s at both widths; switching the operator re-prices the panel on that operator's offers (PGE: `G12 Elastyczna 4 z 8 płaci więcej`, worst `+67,40 zł`), switching the current tariff re-bases it, and changing the household leaves it alone, all checked in a headless browser at 320, 390 and 1100 px with no console errors and no sideways scroll. `test/audit.test.js` pins all five rows' copy to the grosz and the `bez zmian` suffix, and `npm test` is 257 tests
 - [ ] Record the five-minute demo following the script in `CONCEPT.md`
-- [ ] Fill in the submission form: repository link, description, app link, and the ten-minute install note
+- [x] The submission text, committed before anyone has to write it in a hurry — `docs/SUBMISSION.md` holds what each field of the form takes: the public repository (AGPL-3.0), the app address, a 300-character description, a 1 500-character one, the ten-minute install note ("there is none: the address is the app"), the theme and the two inspiration areas it sits in, a five-line path for a juror, the rubric table with the numbers this repository pins, and the checklist from rules §7 with the evidence for each line. Two requirements had never been checked: the rules ask for the latest stable **Firefox or Chrome**, and only Chromium had ever been run. Firefox 162 at 390 px now renders the report, the tariff table, the fairness panel, tomorrow's plan, the `why` rows, the scale view and the SVG chart with no console errors and 390 of 390 px wide; the live address serves the same `src/lib/audit.js` as `main` (identical SHA-256), and the repository is public with no secret in the tree. What is left is human: register the team by 28 December (the theme page says 28 December, the rules still carry 9 November 2025 — confirm by email) and paste the text into the form before 31 January 2027
+- [ ] Fill in the submission form from `docs/SUBMISSION.md`: repository link, description, app link, and the ten-minute install note
 - [ ] Read the rules once more for anything the submission is missing
 
 ## Open questions
