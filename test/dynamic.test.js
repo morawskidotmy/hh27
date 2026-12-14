@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-import { auditFor, fairnessFor, tariffName } from '../src/lib/audit.js';
+import { auditFor, fairnessFor } from '../src/lib/audit.js';
+import { tariffName } from '../src/lib/tariff.js';
 import { DEFAULT_ANSWERS, profileFor, profileYear } from '../src/lib/profile.js';
 import { hourlyAveraged } from '../src/lib/prices.js';
 import { parsePriceCsv } from '../src/lib/series.js';

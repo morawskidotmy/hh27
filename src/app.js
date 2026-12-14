@@ -1,8 +1,9 @@
-import { CURRENT_GROUPS, auditFor, fairnessFor, tariffName } from './lib/audit.js';
+import { CURRENT_GROUPS, auditFor, fairnessFor } from './lib/audit.js';
 import { calendarFor } from './lib/calendar.js';
 import { parseCarbonCsv } from './lib/carbon.js';
 import { COMPASS_CLASSES, classCounts, parseCompassCsv } from './lib/compass.js';
 import { dayClock } from './lib/dayclock.js';
+import { dayTariffFor } from './lib/daytariff.js';
 import { describeRow, explainDayPlan } from './lib/explain.js';
 import { backtest, dailyLoads, dayTypeOf, describeBacktest, describeForecast, forecastForDate } from './lib/forecast.js';
 import { carbon, kwh, money, num, zlPerMwh, zlPerMwhValue } from './lib/format.js';
@@ -14,8 +15,17 @@ import { SLOT_HOURS, priceStats } from './lib/prices.js';
 import { scaleFor } from './lib/scale.js';
 import { APPLIANCES, NAIVE_TIMES, connectionKw, planDay as solveDayPlan, planFixed } from './lib/schedule.js';
 import { parsePriceCsv } from './lib/series.js';
-import { resolveTariffs } from './lib/tariff.js';
-import { DayError, describeDay, readPublishedDay, shortDate, tomorrowKey, tomorrowUrl } from './lib/tomorrow.js';
+import { resolveTariffs, tariffName } from './lib/tariff.js';
+import {
+  DayError,
+  compassUrl,
+  describeDay,
+  readPublishedCompass,
+  readPublishedDay,
+  shortDate,
+  tomorrowKey,
+  tomorrowUrl,
+} from './lib/tomorrow.js';
 import { carbonShadowPrice, describeTradeoff, planTradeoff, planYearTradeoff } from './lib/tradeoff.js';
 import { localDateKey } from './lib/warsaw.js';
 
@@ -87,6 +97,14 @@ const state = {
   live: null,
   /** Why the card shows what it shows: the `describeDay` reason. */
   liveState: 'pending',
+  /**
+   * The day's price as the tariff the report recommends charges it, cached by
+   * day and tariff: an answer change moves the recommended tariff, and the
+   * slider re-plans without touching either.
+   */
+  objective: null,
+  /** The day's priced series as `renderDayHeader` last computed it. */
+  dayPrices: null,
   /** 'auto' until the reader picks a day by hand. */
   dayChoice: 'auto',
   prices: [],
@@ -126,12 +144,19 @@ async function boot() {
   state.compass = parseCompassCsv(compassText);
   // The bundled day is the fallback and the only day with both curves: its
   // price was published by PSE, and its emission is the mix that actually ran.
+  if (!Array.isArray(day.compass) || day.compass.length !== day.prices.length) {
+    throw new Error(`doba ${day.meta.day} nie ma klasy kompasu dla każdego kwadransa ceny`);
+  }
   state.sample = {
     kind: 'sample',
     date: day.meta.day,
     startUtc: day.meta.startUtc,
     prices: day.prices,
     carbon: day.carbon,
+    // The day's own Energetyczny Kompas, so the offline sample day prices the
+    // compass tariff the report recommends without a request.
+    compass: day.compass,
+    compassAt: null,
   };
   state.day = state.sample;
   state.clock = dayClock(state.sample.startUtc, state.sample.prices.length);
@@ -405,11 +430,16 @@ function update() {
   });
 
   state.audit = audit;
+  // The recommended tariff is what the day card plans on, and the answers just
+  // changed it: drop the cached day price and repaint the curve, its stats and
+  // the plan. The slider keeps its position, because this is not a new day.
+  state.objective = null;
   renderReport(audit);
   renderProfileNote();
   el('report-card').setAttribute('aria-busy', 'false');
   refreshFairness();
   refreshPlanYear();
+  renderDayHeader();
   renderPlan();
   renderForecast();
 }
@@ -711,11 +741,74 @@ function dayCopy() {
   return describeDay({ kind: state.day.kind, date: state.day.date, now: Date.now(), reason });
 }
 
-function renderDay() {
+/**
+ * The price the card's plan minimises: the tariff the year report recommends,
+ * on this day's own published price and compass (`src/lib/daytariff.js`).
+ *
+ * The exchange price is a price no household pays, so planning the day on it
+ * tells a G12w household to run the wash at the noon hour their own tariff
+ * charges as its peak, and it cannot see a compass class at all. The report has
+ * already ranked five offers on this household's shape, so the card plans on the
+ * one it recommends — and says which, because the curve is now that offer's.
+ *
+ * Cached by day and tariff: the answers change the recommended offer, and the
+ * slider re-plans the same day on the same tariff.
+ *
+ * @returns {import('./lib/daytariff.js').DayTariff}
+ */
+function dayPrices() {
+  const day = state.day;
+  const audit = state.audit;
+  const key = `${day.kind}|${day.date}|${audit === null ? 'none' : audit.best.option.id}`;
+  if (state.objective !== null && state.objective.key === key) return state.objective.value;
+
+  const value =
+    audit === null
+      ? {
+          prices: day.prices,
+          zones: [],
+          min: Math.min(...day.prices),
+          max: Math.max(...day.prices),
+          flat: false,
+          onExchange: true,
+          label: 'Cena giełdowa',
+          note: '',
+        }
+      : dayTariffFor({
+          option: audit.best.option,
+          terms: state.terms,
+          day,
+          compass: day.compass ?? null,
+          compassAt: day.compassAt ?? null,
+          clock: state.clock,
+        });
+
+  state.objective = { key, value };
+  return value;
+}
+
+/**
+ * The day card's heading, provenance, tariff line and price stats. The answers
+ * move the recommended tariff, so `update` re-renders this without touching the
+ * slider or the appliance chips the reader may be holding.
+ */
+function renderDayHeader() {
   const copy = dayCopy();
+  const priced = dayPrices();
+  state.dayPrices = priced;
+  state.prices = priced.prices;
+  state.stats = priceStats(priced.prices);
+
   el('day-title').textContent = copy.heading;
   el('day-source').textContent = copy.source;
+  el('day-tariff').textContent = priced.note;
   el('stats').innerHTML = renderDayStats();
+  if (state.day.carbon !== null) setCarbonGoal();
+}
+
+function renderDay() {
+  const copy = dayCopy();
+  renderDayHeader();
   renderCarbonControls(copy);
   renderDaySwitch();
   renderAppliancePicker();
@@ -727,13 +820,11 @@ function renderDay() {
  * kept, because it is fitted for one date: the fuse on a December Tuesday is not
  * the fuse on a December Sunday.
  *
- * @param {{kind: 'live'|'sample', date: string, startUtc: number, prices: number[], carbon: number[]|null}} day
+ * @param {{kind: 'live'|'sample', date: string, startUtc: number, prices: number[], carbon: number[]|null, compass: number[]|null, compassAt: number|null}} day
  */
 function showDay(day) {
   state.day = day;
   state.clock = dayClock(day.startUtc, day.prices.length);
-  state.prices = day.prices;
-  state.stats = priceStats(day.prices);
   state.carbonT = 0;
   state.background = null;
   renderDay();
@@ -741,26 +832,45 @@ function showDay(day) {
 }
 
 /**
- * Ask PSE for the curve it published for tomorrow.
+ * Ask PSE for the curve and the compass it published for tomorrow.
  *
- * The endpoint answers a browser directly, so the card can plan tomorrow instead
- * of a fixed bundled day. The answer is optional: every way the request can fail
- * leaves the bundled day in place and says why in one sentence, which is what
- * lets the page work offline and from a `file://` copy.
+ * Both endpoints answer a browser directly, so the card can plan tomorrow
+ * instead of a fixed bundled day — and on the tariff the report recommends,
+ * which for most households is the dynamic contract on the compass-driven
+ * network group, so its network charge is the class PSE published for the hour.
+ * The answers are optional: a failed price leaves the bundled day in place with
+ * one sentence, and a failed compass leaves the price with the card's own
+ * sentence about the missing classes, which is what lets the page work offline
+ * and from a `file://` copy.
  */
 async function refreshTomorrow() {
   const date = tomorrowKey();
   try {
-    const response = await fetch(tomorrowUrl(date), {
-      signal: AbortSignal.timeout(6000),
-      headers: { accept: 'application/json' },
-    });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const [priceResponse, compassResponse] = await Promise.all([
+      fetch(tomorrowUrl(date), { signal: AbortSignal.timeout(6000), headers: { accept: 'application/json' } }),
+      // A compass that is late, refused or offline is not a reason to lose the
+      // price, so its failure is handled below rather than here.
+      fetch(compassUrl(date), { signal: AbortSignal.timeout(6000), headers: { accept: 'application/json' } }).catch(
+        () => null,
+      ),
+    ]);
+    if (!priceResponse.ok) throw new Error(`HTTP ${priceResponse.status}`);
 
-    const day = readPublishedDay(await response.json(), date);
+    const day = readPublishedDay(await priceResponse.json(), date);
+    let compass = null;
+    let compassAt = null;
+    if (compassResponse !== null && compassResponse.ok) {
+      try {
+        compass = readPublishedCompass(await compassResponse.json(), date).classes;
+        compassAt = Date.now();
+      } catch {
+        compass = null;
+      }
+    }
+
     // A clock-change day is 92 or 100 quarter-hours, and the card's clock comes
     // from the day's own start instant, so it needs no special case here.
-    state.live = { kind: 'live', date, startUtc: day.startUtc, prices: day.prices, carbon: null };
+    state.live = { kind: 'live', date, startUtc: day.startUtc, prices: day.prices, carbon: null, compass, compassAt };
     state.liveState = 'live';
     if (state.dayChoice === 'auto') showDay(state.live);
   } catch (error) {
@@ -1105,7 +1215,13 @@ function renderPlan() {
         });
   // A day with a price and no mix has one objective: the search then minimises
   // the bill alone, which is exactly what the card can defend.
-  const planned = trade === null ? solveDayPlan(prices, appliances, { fuseKw, baseline, clock }) : trade.plan;
+  const searched = trade === null ? solveDayPlan(prices, appliances, { fuseKw, baseline, clock }) : trade.plan;
+  // A tariff with one price all day gives the search nothing to win, and its
+  // cheapest start would be an arbitrary slot dressed up as advice. The
+  // household's own times stay unless the connection is what has to give, which
+  // the plan still has to find.
+  const flat = state.dayPrices?.flat === true;
+  const planned = flat && naive.peakKw <= fuseKw + 1e-9 ? naive : searched;
   state.lastNaive = naive;
   state.lastPlanned = planned;
 
@@ -1184,6 +1300,10 @@ function renderPlan() {
     })
     .join('');
 
+  const savingCell = flat
+    ? `<div class="saving"><span class="stat-label">Tego dnia</span><strong>${money(0)}</strong><span class="stat-note">jedna cena</span></div>`
+    : `<div class="saving"><span class="stat-label">Tego dnia</span><strong>−${money(saving)}</strong><span class="stat-note">${percent}% mniej</span></div>`;
+
   const carbonRow =
     savedKg === null
       ? ''
@@ -1199,13 +1319,16 @@ function renderPlan() {
       <div><span class="stat-label">Wieczorem, bez planu</span><strong>${money(naive.cost)}</strong></div>
       <div class="arrow" aria-hidden="true">→</div>
       <div><span class="stat-label">Z planem</span><strong>${money(planned.cost)}</strong></div>
-      <div class="saving"><span class="stat-label">Tego dnia</span><strong>−${money(saving)}</strong><span class="stat-note">${percent}% mniej</span></div>
+      ${savingCell}
     </div>
     ${carbonRow}
     <p class="fineprint">
       Szczyt w tej dobie: bez planu ${num(naive.peakKw)} kW${overFuse ? ' — ponad przyłączem' : ''}, z planem
-      ${num(planned.peakKw)} kW przy przyłączu ${num(fuseKw)} kW. Liczby dotyczą energii czynnej w cenie RCE,
-      więc pokazują sam efekt przesunięcia; opłaty sieciowe i stałe są w raporcie roku.${
+      ${num(planned.peakKw)} kW przy przyłączu ${num(fuseKw)} kW. ${
+        state.dayPrices?.onExchange === true
+          ? 'Liczby to energia czynna w cenie giełdowej, więc pokazują sam efekt przesunięcia; sieć, opłaty stałe i VAT są w raporcie roku.'
+          : 'Liczby to cena tej taryfy w każdej godzinie — energia, sieć i opłaty zmienne, netto — więc pokazują, co przesunięcie zmienia w rachunku; opłaty stałe, mocowa i VAT są w raporcie roku.'
+      }${
         savedKg === null ? '' : ' Emisja to szacunek z miksem wytwórczym tej doby, nie marginalna elektrownia.'
       }
     </p>
@@ -1498,10 +1621,11 @@ function renderChart(naive, planned, appliances) {
       <text class="axis" x="${pad.left - 8}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${Math.round(v)}</text></g>`,
   );
 
+  const curve = state.dayPrices?.label ?? 'Cena energii';
   const label =
     carbonSeries === null
-      ? `Cena energii co kwadrans, ${state.day.date}`
-      : `Cena energii i emisja CO₂ co kwadrans, ${state.day.date}: cena na lewej osi, emisja na prawej`;
+      ? `${curve} co kwadrans, ${state.day.date}`
+      : `${curve} i emisja CO₂ co kwadrans, ${state.day.date}: cena na lewej osi, emisja na prawej`;
 
   el('chart').innerHTML = `
     <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${label}">

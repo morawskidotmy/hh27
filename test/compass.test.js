@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-import { auditFor, fairnessFor, tariffName } from '../src/lib/audit.js';
+import { auditFor, fairnessFor } from '../src/lib/audit.js';
+import { tariffName } from '../src/lib/tariff.js';
 import { COMPASS_CLASSES, classCounts, compassZones, kwhByClass, parseCompassCsv, zoneOfCode } from '../src/lib/compass.js';
 import { DEFAULT_ANSWERS, profileYear } from '../src/lib/profile.js';
 import { parsePriceCsv } from '../src/lib/series.js';

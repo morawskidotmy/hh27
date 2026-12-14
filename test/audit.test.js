@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-import { FAIRNESS_PANEL, auditFor, fairnessFor, tariffName } from '../src/lib/audit.js';
+import { FAIRNESS_PANEL, auditFor, fairnessFor } from '../src/lib/audit.js';
+import { tariffName } from '../src/lib/tariff.js';
 import { parseCarbonCsv } from '../src/lib/carbon.js';
 import { DEFAULT_ANSWERS, profileFor, profileYear } from '../src/lib/profile.js';
 import { billFor, resolveTariffs, zonesFor } from '../src/lib/tariff.js';

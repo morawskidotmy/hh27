@@ -109,6 +109,23 @@ const MINUTE = 60_000;
  */
 
 /**
+ * The name a report prints for a tariff: the group and the seller's commercial
+ * name, without the seller, because the operator line already names it. A
+ * dynamic contract prints its own name and the network group it keeps, because
+ * the pairing is the part a reader has to know.
+ *
+ * It lives here rather than in the report because the day card names a tariff
+ * too, and a second copy of the rule would let the two drift apart.
+ *
+ * @param {TariffOption} option
+ * @returns {string}
+ */
+export function tariffName(option) {
+  if (option.indexEnergy !== undefined) return `${option.groupName} · sieć ${option.networkGroup}`;
+  return option.groupName ? `${option.group} ${option.groupName}` : option.group;
+}
+
+/**
  * @typedef {object} Bill
  * @property {number} kwh            total energy in the period
  * @property {Record<string, number>} kwhByZone

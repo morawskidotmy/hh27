@@ -21,7 +21,8 @@
 
 import { readFile } from 'node:fs/promises';
 
-import { auditFor, tariffName } from '../src/lib/audit.js';
+import { auditFor } from '../src/lib/audit.js';
+import { tariffName } from '../src/lib/tariff.js';
 import { parseCarbonCsv } from '../src/lib/carbon.js';
 import { parseCompassCsv } from '../src/lib/compass.js';
 import { planYearForOptions } from '../src/lib/plan-year.js';

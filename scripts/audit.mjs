@@ -25,7 +25,8 @@
 
 import { readFile } from 'node:fs/promises';
 
-import { FAIRNESS_PANEL, auditFor, fairnessFor, tariffName } from '../src/lib/audit.js';
+import { FAIRNESS_PANEL, auditFor, fairnessFor } from '../src/lib/audit.js';
+import { tariffName } from '../src/lib/tariff.js';
 import { parseCarbonCsv } from '../src/lib/carbon.js';
 import { compassZones, parseCompassCsv } from '../src/lib/compass.js';
 import { MeterError, parseMeterCsv } from '../src/lib/meter.js';

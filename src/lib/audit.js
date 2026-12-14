@@ -28,7 +28,7 @@ import { kwhByClass } from './compass.js';
 import { measuredProfile, meterYear } from './meter.js';
 import { hourlyAveraged, priceStats } from './prices.js';
 import { DEFAULT_ANSWERS, profileFor, profileYear } from './profile.js';
-import { billFor, dynamicOptionFor, g14OptionFor, resolveTariffs, zonesFor } from './tariff.js';
+import { billFor, dynamicOptionFor, g14OptionFor, resolveTariffs, tariffName, zonesFor } from './tariff.js';
 
 /**
  * A representative household for the fairness view: a label the report can
@@ -106,20 +106,6 @@ export const CURRENT_GROUPS = ['G11', 'G12', 'G12w'];
  * float noise in a year of 35 040 products rather than a decision.
  */
 const SAME = 0.005;
-
-/**
- * The name a report prints for a tariff: the group and the seller's commercial
- * name, without the seller, because the operator line already names it. A
- * dynamic contract prints its own name and the network group it keeps, because
- * the pairing is the part a reader has to know.
- *
- * @param {import('./tariff.js').TariffOption} option
- * @returns {string}
- */
-export function tariffName(option) {
-  if (option.indexEnergy !== undefined) return `${option.groupName} · sieć ${option.networkGroup}`;
-  return option.groupName ? `${option.group} ${option.groupName}` : option.group;
-}
 
 /**
  * The bundled price year as a slot series, refusing one that is not on the
