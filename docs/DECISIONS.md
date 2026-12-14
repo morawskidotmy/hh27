@@ -858,3 +858,48 @@ is 2025, so the forecast is a December fitted on a December — the method is ri
 the bundle's, which is the same limitation the plan card already had. The forecast costs about
 14 ms on an answer change (a background profile year and one fit); the 27 ms backtest is deferred
 behind a timer so the slider never pays it.
+
+## 2026-12-14 — Tomorrow's price is fetched live; its emission is not
+
+**Decision.** The plan card asks PSE for the day-ahead curve published for **tomorrow**, in the
+browser, once, after the first paint (`src/lib/tomorrow.js`, `refreshTomorrow` in `src/app.js`).
+The bundled day stays in the package and stays on the card whenever the request fails. The card
+labels both sides of itself: the price is a **published** curve with the instant it was fetched,
+the household's background is a **forecast**. Carbon is drawn only on the bundled day, and the
+slider block says why when it is not.
+
+**Why live at all.** The product's third screen is called *Plan na jutro*, and until now it showed
+one fixed date: a demonstration of a real day, not tomorrow. A judge opening the page in January
+would see December. PSE's `rce-pln` endpoint answers a browser directly
+(`access-control-allow-origin: *`, checked), so the one dataset the screen needs for tomorrow is
+available without a key, without a proxy and without a build step — and it is the same entity the
+bundled year comes from, so the live day and the year cannot disagree about what a price is.
+
+**Why the fetch is optional and deferred.** The page has to work offline, from `file://`, and on a
+market holiday, so the request is made 300 ms after the first paint, aborted after 6 s, and every
+outcome — not published yet, no network, a body that is not a complete day, a clock-change day —
+leaves the bundled day in place with one Polish sentence naming which of those happened. A missing
+tomorrow must never look like a broken page.
+
+**Why carbon is not fetched.** The intensity comes from energy-charts.info, whose API sends
+`access-control-allow-origin: https://www.api.energy-charts.info` (checked), so a page on another
+origin cannot read it. Tomorrow has no measured mix in any case: the source publishes the mix after
+the quarter-hours have run. Drawing yesterday's mix under tomorrow's prices would be the one
+dishonest thing this card could do, so the emission stat, the emission curve, the CO₂ column, the
+CO₂ summary row and the slider are **absent** on the live day, and one sentence says why. The
+slider keeps its home on the bundled day, which is the only day with both curves, and a single
+button switches between the two: `Pokaż jutro (15 grudnia)` / `Pokaż dobę z emisją CO₂ (13 grudnia)`.
+
+**Why a 92-slot day is refused.** The card's hour labels count 96ths of a local day
+(`slotLabel`), which is right on 363 days a year. On the two days the clocks change the labels
+would be an hour off after the transition, so `refreshTomorrow` refuses a live day whose length is
+not `CARD_SLOTS` and says so. The fix is to thread the day's own start instant through the labels,
+which reaches the explainer and the trade-off sentences; it is a `PLAN.md` item rather than a
+patch under this one.
+
+**Cost.** The card is now two states with a switch, and a reader can be looking at yesterday's
+prices if they click the CO₂ day and forget. The button names the date on both sides to make that
+visible. The request is one more network call on load, made after the report has painted, and the
+page is fully functional without it. `npm run tomorrow` runs the same parser from the terminal so
+the live path can be checked without a browser; `test/tomorrow.test.js` pins the slot arithmetic,
+the refusals and every sentence.

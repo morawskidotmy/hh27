@@ -3,9 +3,9 @@
 The backlog the loop executes, in order. One item per iteration unless an item is trivial.
 Every item ends with something checkable — a command, a number, or a rendered screen.
 
-**Next three:** the tomorrow view that uses the published day-ahead curve and says when it is a
-forecast · the design pass, one screen that reads on a 390 px phone · the five-minute demo
-recorded against the script in `CONCEPT.md`.
+**Next three:** the design pass, one screen that reads on a 390 px phone · the five-minute demo
+recorded against the script in `CONCEPT.md` · the submission form filled in with the repository,
+the app address and the ten-minute install note.
 
 ## Where the project is
 
@@ -27,11 +27,11 @@ heat-pump house 29,29 kWh, and the card prints the model's error on 351 held-out
 seasonal-naive baseline's (0,4% against 1,5% for the flat; 3,1% against 4,6% for the same method on
 the real national load year). The whole of 2025 is bundled three times, slot for slot on the same
 35 040 quarter-hours: 239 kB of day-ahead prices, 309 kB of national load and 242 kB of grid carbon
-intensity, each with a script that rebuilds it and a test that pins it. 197 tests pass with no
+intensity, each with a script that rebuilds it and a test that pins it. 210 tests pass with no
 install step, in a few seconds. The page is live at <https://morawskidotmy.github.io/hh27/>.
 
 ```bash
-npm test              # 197 tests, node --test
+npm test              # 210 tests, node --test
 npm run dev           # http://localhost:5173
 npm run audit         # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
@@ -43,8 +43,28 @@ npm run audit -- --kwh 6000 --phases three
 npm run verify:data   # re-fetch 9 days from PSE (4 price, 5 load), compare to the last decimal
 npm run fetch:carbon  # rebuild the carbon year from one request, about three seconds
 npm run fetch:day     # rebuild the bundled day: PSE prices and its carbon, one request
+npm run tomorrow      # tomorrow's published curve, read the way the plan card reads it
 npm run sample:meter  # rebuild the 90-day sample export the page offers to try
 ```
+
+**The card plans tomorrow, not a fixed day.** `src/lib/tomorrow.js` asks PSE for the day-ahead
+curve it published for the next local date — the endpoint answers a browser directly, so the page
+does it with no key and no proxy — and the card becomes **Plan na jutro** with that day's prices
+(the run on 2026-12-14 read 96 quarter-hours, 491,64 to 1 839,51 zł/MWh, mean 1 017,16, fetched at
+17:11). Both sides of the card are labelled: the price is the published curve with the instant it
+was fetched, the household's background is a **forecast**. The request is deferred 300 ms, aborted
+after 6 s, and every failure — not published yet, no network, a body that is not a complete local
+day, a clock-change day with 92 quarter-hours — leaves the bundled day on screen with one Polish
+sentence naming which of those happened, so the page still works offline and from `file://`.
+Carbon stays on the bundled day alone: energy-charts refuses cross-origin reads and tomorrow has
+no measured mix, so the emission stat, the curve, the CO₂ column, the CO₂ row and the slider are
+absent on the live day and one sentence says why; a single button switches days
+(`Pokaż dobę z emisją CO₂ (13 grudnia)` / `Pokaż jutro (15 grudnia)`), which keeps the slider on
+the only day that has both curves. `npm run tomorrow` reads the same day from the terminal and
+exits 1 when it is not there; `test/tomorrow.test.js` (13 tests) pins the local-date arithmetic,
+the slot placement, the refusals and every sentence. Checked in a headless browser at 390 and
+1100 px in both states and in the three fallback states, with no console errors and no sideways
+scroll.
 
 **A meter beats the model.** `src/lib/meter.js` reads the household's own CSV export — 15, 30
 or 60 minutes, kWh per interval, average kW, Wh or a cumulative register, a decimal comma, a
@@ -198,7 +218,8 @@ they part.
 - [x] Constrained scheduler — `src/lib/schedule.js` places each cycle inside its window with a deadline and under the household's shared fuse, including the background the rest of the house draws; the search is exact and checked against a brute force over every combination on the bundled day at four fuse sizes; `test/plan-year.test.js` runs all 365 bundled days and asserts **zero deadline and zero capacity violations** for the flat of four and for the heat-pump house with a car, while the usual evening breaks that house's 11 kW connection in 6 quarter-hours; `npm run plan` prices the year at **205,07 zł** on the dynamic contract against the **288,20 zł** premium, and **979,01 zł** for the house on G12w
 - [x] The złoty/CO₂ slider — `src/lib/schedule.js` takes a `carbon` series and a `carbonPrice` (zł/kg) and minimises `price + carbonPrice × intensity` exactly, still reporting the money and the grams apart; `src/lib/tradeoff.js` maps a slider position to that price, so at 0 the plan follows złoty and at 1 a kilogram is worth as much as the whole price range over the whole carbon range. On the bundled day the plan does not move at any price, because the cheapest quarter-hour (00:00, 424,21 zł/MWh) is also the cleanest (617 g/kWh) — the sentence under the slider says there is nothing to sell. Over 2025 the far end is **6,3 kg for 4,92 zł** a year, and the money-first plan already captures **91%** of the carbon a plan can save (271,7 kg at the evening times, 203,7 planned, 197,4 at the far end); the two extremes differ on **344 of 365 days** at quarter-hour resolution (2025-01-01: cheapest 10:00 at −282,14 zł/MWh and 588,52 g, cleanest 19:30 at 50,36 zł/MWh and 449,14 g) and the plan still barely moves, which is the honest version of a trade-off this data does not have. `test/tradeoff.test.js` pins the hand-computed flip on a built series, the monotonicity over five stops of the year, both ends of the day and the year, and the copy in all three cases
 - [x] Explanation panel — `src/lib/explain.js` gives one row per placement on the day card, and every row carries a number a reader can check against the chart: the price at the chosen hour against the household's usual one (**463** against **1 323 zł/MWh** for the wash at 06:00 against 19:00), what the cycle costs at each (0,45 against 1,21 zł) and its grams (0,63 against 0,69 kg), the cheapest *other* feasible start it beat (06:15, **0,02 zł** dearer) or — when the connection is what moved it — the window's cheapest start, the appliance standing in it and the detour: the house with a car puts the wash at 06:15 because 06:00 would draw **11,75 kW** on an 11 kW connection with the car and the dishwasher already there, and the detour costs 0,02 zł. The rows sum to the plan's own saving to the grosz, the alternative is chosen on the same objective the search minimised so the slider's dearer-but-cleaner plans are described as such, and `test/explain.test.js` (9 tests) recomputes each named start from the prices and the fuse instead of trusting the module; checked by screenshot at 390 and 1100 px with and without the car, and the day table no longer scrolls sideways at 390 px
-- [ ] Tomorrow view uses the real published curve when it exists and says so when it is a forecast — the day card still shows the bundled 2026-12-13, so the household's side is now a forecast and the price side is one fixed day; `npm run fetch:day -- --date <today>` refreshes the file, and the view should label which of the two is a forecast
+- [x] Tomorrow view uses the real published curve when it exists and says so when it is a forecast — `src/lib/tomorrow.js` asks PSE for the next local date's curve from the browser (the endpoint sends `access-control-allow-origin: *`, checked), and on 2026-12-14 the card showed **Plan na jutro**, wtorek 15 grudnia, with 96 published quarter-hours from 491,64 to 1 839,51 zł/MWh, mean 1 017,16, fetched at 17:11. The line under the heading names the published curve and the forecast beside it; the household's background is labelled a forecast on both days. The request is deferred 300 ms and aborted after 6 s, and each failure has its own sentence: not published yet, no network, a body that is not a complete local day, a clock-change day. Carbon stays on the bundled day because energy-charts refuses cross-origin reads and tomorrow has no measured mix, so the emission stat, curve, column, row and slider are absent on the live day and one sentence says why; one button switches days. `npm run tomorrow` prints the same day from the terminal, `test/tomorrow.test.js` (13 tests) pins the date arithmetic, the slot placement, six refusals and every sentence, and the card was checked in a headless browser at 390 and 1100 px in both states and in all three fallback states, no console errors and 390 of 390 px wide
+- [ ] The day card's hour labels on a clock-change day — `slotLabel` counts 96ths of a day, so a 92- or 100-quarter-hour day would be labelled an hour off after the transition; the live view refuses such a day by name (`CARD_SLOTS`) and says so, and the fix is to thread the day's own `startUtc` through the labels, the explainer's sentences and the trade-off copy
 
 ## Phase 5 — the submission
 
@@ -220,9 +241,13 @@ they part.
   house would. The national-load number beside it (3,1%) is the reality check, and a meter export
   is the fix — the card would then print the household's own error, except that the background
   stays the model's (see below).
-- The bundled day ages. `src/data/day-2026-12-13.json` is a fixed date, so the plan card is a
-  demonstration of a real day rather than tomorrow; `npm run fetch:day -- --date <today>` is the
-  one command that refreshes it, and the forecast item is what would make "tomorrow" true.
+- The bundled day ages. `src/data/day-2026-12-13.json` is a fixed date, and it is now the fallback
+  and the only day with both curves; the card plans tomorrow from the live request when it can.
+  `npm run fetch:day -- --date <today>` still refreshes the bundle, and a judge offline sees the
+  bundled day labelled as the sample one.
+- The day card's hour labels assume a 96-quarter-hour day, so a live day that changes the clocks is
+  refused rather than drawn an hour off (see the Phase 4 item). Two days a year, with a sentence
+  instead of a wrong label.
 - The year's carbon comes from the model's cycles even when a meter export is loaded, for the
   same reason the fuse does: the meter measures the flexible loads too, so adding real cycles on
   top would count the wash twice. The money is unaffected; the kilograms on the year card are the

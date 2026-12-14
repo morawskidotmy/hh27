@@ -28,12 +28,13 @@ npm run dev     # http://localhost:5173
 ## Test it
 
 ```bash
-npm test        # node --test, 197 tests, a few seconds
+npm test        # node --test, 210 tests, a few seconds
 npm run audit   # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
 npm run plan    # a year of cycles placed under a deadline and the household's fuse
 npm run plan -- --building house --heating heatPump --hot-water heatPump --car ev
 npm run forecast  # the forecast's windows, searched on the real load year, and its error
+npm run tomorrow  # the curve PSE published for tomorrow, read as the plan card reads it
 npm run audit -- --meter src/data/meter-sample.csv   # the same report off a meter export
 ```
 
@@ -87,8 +88,20 @@ prices that year under every tariff of the operator the household is on:
   house or a car. The search is exact, checked against a brute force over every combination of
   starts on the bundled day at four fuse sizes. A year of it is solved a day at a time:
   **365 days, zero deadlines missed, zero quarters above the fuse**, in 21 ms. The page shows
-  the real 2026-12-13 curve with the plan on it and the fuse it has to respect; `npm run plan`
+  tomorrow's published curve with the plan on it and the fuse it has to respect; `npm run plan`
   prints the year;
+- **tomorrow's price, read live, and the label that says which side is a forecast**:
+  `src/lib/tomorrow.js` asks PSE for the day-ahead curve it published for the next local date —
+  the endpoint answers a browser directly, so there is no key, no proxy and no server. On
+  2026-12-14 the card read 96 quarter-hours from 491,64 to 1 839,51 zł/MWh, mean 1 017,16, fetched
+  at 17:11, and headed itself **Plan na jutro**. The line under the heading names the published
+  curve and the forecast beside it, because the household's background is a model. The request is
+  deferred 300 ms, aborted after 6 s, and every failure — not published yet, no network, an
+  incomplete day, a clock-change day — leaves the bundled day on screen with one Polish sentence
+  naming which happened. Carbon stays on the bundled day, since energy-charts refuses cross-origin
+  reads and tomorrow has no measured mix: the emission stat, curve, column, row and slider are
+  absent there and one sentence says why, with one button to switch between the two days.
+  `npm run tomorrow` reads the same day from the terminal;
 - **a full year of real prices**, 2025 as 35 040 quarter-hours in 239 kB: minimum
   −532.33 zł/MWh on 19 June at 14:00, maximum 1 864.27 on 2 June at 20:00, and 1 414
   negative slots. Every one of the 384 rows re-checked against PSE matched exactly;
@@ -180,12 +193,13 @@ prices that year under every tariff of the operator the household is on:
   boundary is where the tariff says it is in Polish local time, and that the fast calendar
   agrees with the readable date functions on all 35 040 slots of 2025.
 
-It is a working calculator with two gaps left in the open: the plan card still shows one bundled
-day (2026-12-13) rather than tomorrow's, so the household's side is a forecast and the price side
-is a fixed day; and the dynamic contract is priced on the household's current distribution group,
-because the G14dynamic zones come from a compass PSE publishes a day ahead and that history is not
-bundled. The consumption year is no longer one of the gaps: a household can upload its own export
-and the report is priced on it, and the day's background is a forecast rather than a mean day.
+It is a working calculator with one gap left in the open: the dynamic contract is priced on the
+household's current distribution group, because the G14dynamic zones come from a compass PSE
+publishes a day ahead and that history is not bundled. The plan card no longer shows one fixed day:
+it reads the curve PSE published for tomorrow and says which of its two sides is a forecast, falling
+back to the bundled day when there is no network. The consumption year is no longer one of the gaps:
+a household can upload its own export and the report is priced on it, and the day's background is a
+forecast rather than a mean day.
 
 ## Layout
 
@@ -200,6 +214,7 @@ src/lib/schedule.js   cycles, windows, the fuse, and an exact constrained search
 src/lib/tradeoff.js   the złoty/CO₂ shadow price, the slider, and the sentence under it
 src/lib/explain.js    why each appliance stands where the plan puts it, and what it beat
 src/lib/forecast.js   the background's shape, level and trend, scored against a naive baseline
+src/lib/tomorrow.js   the day on the card: PSE's published curve, and which side is a forecast
 src/lib/plan-year.js  365 days of cycles at the usual times and at the planned ones
 src/lib/scale.js      the same plan in a thousand households, on the national load curve
 src/lib/profile.js    the eight questions, and a year of quarter-hours from them
@@ -221,6 +236,7 @@ scripts/fetch-prices.mjs   rebuild a year of prices from PSE
 scripts/fetch-load.mjs     rebuild a year of national load from PSE
 scripts/fetch-carbon.mjs   derive a year of carbon intensity from the generation mix
 scripts/fetch-day.mjs      rebuild the bundled day: PSE prices and its carbon intensity
+scripts/tomorrow.mjs       read tomorrow's published curve the way the plan card reads it
 scripts/make-meter-sample.mjs  rebuild the synthetic export the page offers to try
 scripts/verify-prices.mjs  check the bundled prices against the live API
 scripts/verify-load.mjs    check the bundled load against the live API
