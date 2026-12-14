@@ -1,0 +1,131 @@
+#!/usr/bin/env node
+/**
+ * What moving the flexible loads is worth over a whole year.
+ *
+ * The audit prices a household at unchanged habits. This script answers the next
+ * question: keep the tariff, move the wash, the dishwasher and the car, and what
+ * changes? It runs every one of the 365 bundled days through
+ * `src/lib/schedule.js` — with the household's own connection as a hard cap and
+ * every cycle under its deadline — and bills the two arms with the same engine
+ * the report uses.
+ *
+ *   npm run plan
+ *   npm run plan -- --building house --heating heatPump --hot-water heatPump --car ev
+ *   npm run plan -- --fuse 9            # a smaller connection than the answers imply
+ *
+ * The number to read first is the last one: the plan's saving on the dynamic
+ * contract against the premium that contract costs at unchanged habits. It is
+ * the honest form of the product's claim — moving load is worth something, and
+ * this is how much of the dynamic price it pays for.
+ */
+
+import { readFile } from 'node:fs/promises';
+
+import { auditFor, tariffName } from '../src/lib/audit.js';
+import { billPlanYear, planYearFor } from '../src/lib/plan-year.js';
+import { parsePriceCsv } from '../src/lib/series.js';
+import { describeAnswers, profileYear } from '../src/lib/profile.js';
+import { connectionKw } from '../src/lib/schedule.js';
+import { resolveTariffs } from '../src/lib/tariff.js';
+import { localDateKey } from '../src/lib/warsaw.js';
+import { answersFromArgs, pln, whole } from './lib/answers.mjs';
+
+const { answers, operator, phases, targetKwh, fuseKw } = answersFromArgs(process.argv.slice(2));
+
+const data = JSON.parse(await readFile(new URL('../src/data/tariffs.json', import.meta.url), 'utf8'));
+if (data.operators[operator] === undefined) {
+  console.error(`--operator needs one of: ${Object.keys(data.operators).join(', ')}`);
+  process.exit(1);
+}
+
+const prices = parsePriceCsv(await readFile(new URL('../src/data/prices-2025.csv', import.meta.url), 'utf8'));
+const timeline = profileYear();
+const { options, terms } = resolveTariffs(data);
+
+/** A power in kW with a Polish comma and no trailing zeros: 5,75 / 11. */
+const kw = (value) => value.toFixed(2).replace(/\.?0+$/, '').replace('.', ',');
+
+const plan = planYearFor({ answers, prices, timeline, fuseKw });
+const audit = auditFor({ answers, data, priceYear: prices, operatorId: operator, currentGroup: 'G11', phases, timeline });
+const mine = audit.rows.map((row) => row.option);
+const rows = billPlanYear({ plan, options: mine, terms, timeline, phases, index: prices.values });
+
+console.log(`Plan na rok ${localDateKey(timeline.startUtc).slice(0, 4)}, ceny PSE co kwadrans, ${plan.days} dni.`);
+console.log(describeAnswers(answers));
+console.log(
+  `Elastyczne: ${plan.loads.map((load) => `${load.cycles} × ${load.id === 'ev' ? 'auto' : load.id === 'washing' ? 'pralka' : 'zmywarka'}`).join(', ')} — ` +
+    `${whole(plan.flexibleKwh)} kWh z ${whole(audit.annualKwh)} kWh roku.`,
+);
+console.log(
+  `Przyłącze ${kw(plan.fuseKw)} kW ` +
+    (fuseKw === null ? `(z odpowiedzi: ${answers.car !== 'none' ? 'auto wymaga 11 kW' : answers.building === 'house' ? 'dom, 3×16 A' : 'mieszkanie, 1×25 A'})` : '(z --fuse)') +
+    '.',
+);
+if (targetKwh !== null) console.log('Uwaga: --kwh skaluje rachunek w audycie, ale plan liczy cykle z odpowiedzi.');
+
+const violations = (arm) =>
+  `${whole(arm.kwh)} kWh, szczyt ${kw(arm.peakKw)} kW, ` +
+  (arm.capacityViolations === 0 ? 'bez przekroczenia przyłącza' : `${arm.capacityViolations} kwadransów ponad przyłączem`) +
+  (arm.deadlineViolations === 0 ? ', wszystkie cykle w oknie' : `, ${arm.deadlineViolations} cykli po terminie`);
+
+console.log(`\nBez planu: ${violations(plan.naive)}.`);
+console.log(`Z planem:  ${violations(plan.planned)}.`);
+if (plan.infeasibleDays > 0) console.log(`Dni bez wykonalnego planu: ${plan.infeasibleDays}.`);
+
+console.log('\nRachunek za same elastyczne obciążenia, brutto (z VAT i akcyzą):');
+console.log(`${'Taryfa'.padEnd(34)}${'Bez planu'.padStart(11)}${'Z planem'.padStart(11)}${'Różnica'.padStart(11)}`);
+for (const row of [...rows].sort((a, b) => a.planned - b.planned)) {
+  const name = `${tariffName(row.option)}${row.option.indexEnergy === undefined ? '' : ''}`;
+  const saving = Math.abs(row.saving) < 0.005 ? 0 : row.saving;
+  console.log(name.padEnd(34) + pln(row.naive).padStart(11) + pln(row.planned).padStart(11) + pln(saving).padStart(11));
+}
+
+const dynamic = rows.find((row) => row.option.indexEnergy !== undefined);
+
+// The whole bill, not just the flexible part: the audit prices the household at
+// unchanged habits, and the plan's saving on the same tariff is exactly what
+// that bill falls by, because the rest of the house does not move.
+console.log('\nCały rachunek gospodarstwa po planie (audyt minus oszczędność na tej taryfie):');
+const fullRows = audit.rows
+  .map((row) => {
+    const planned = rows.find((entry) => entry.option.id === row.option.id);
+    return { option: row.option, before: row.bill.gross, after: row.bill.gross - (planned?.saving ?? 0) };
+  })
+  .sort((a, b) => a.after - b.after);
+for (const row of fullRows) {
+  console.log(`${tariffName(row.option).padEnd(34)}${pln(row.before).padStart(11)} → ${pln(row.after).padStart(11)}`);
+}
+
+if (dynamic !== undefined && audit.dynamic !== null) {
+  const premium = audit.dynamic.bill.gross - audit.current.bill.gross;
+  const covered = premium > 0 ? (dynamic.saving / premium) * 100 : 0;
+  console.log(
+    `\nUmowa dynamiczna kosztuje ${pln(premium)} zł więcej niż ${audit.currentGroup} przy niezmienionych nawykach. ` +
+      `Plan jest na niej wart ${pln(dynamic.saving)} zł, czyli ${covered.toFixed(0).replace('.', ',')}% tej różnicy.`,
+  );
+  const after = premium - dynamic.saving;
+  console.log(
+    after > 0
+      ? `Po przesunięciu umowa dynamiczna jest więc wciąż o ${pln(after)} zł droższa od ${audit.currentGroup}: ` +
+          'samo pranie i zmywarka nie płacą za tę umowę w tym gospodarstwie.'
+      : `Po przesunięciu umowa dynamiczna jest o ${pln(-after)} zł tańsza od ${audit.currentGroup}.`,
+  );
+}
+
+// Where the cycles land, as hours of the day: the evidence that the plan moves
+// load rather than renaming it.
+const hourOf = (index) => {
+  const dayStart = Math.floor(index / 96) * 96;
+  return Math.min(23, Math.floor(((index - dayStart) * 15) / 60));
+};
+const hist = (arm) => {
+  const hours = new Array(24).fill(0);
+  for (let i = 0; i < arm.kwhPerSlot.length; i++) if (arm.kwhPerSlot[i] > 0) hours[hourOf(i)] += arm.kwhPerSlot[i];
+  return hours;
+};
+const naiveHours = hist(plan.naive);
+const plannedHours = hist(plan.planned);
+console.log('\nKiedy płynie prąd z elastycznych obciążeń (kWh w roku, według godziny):');
+console.log('godz.  ' + Array.from({ length: 24 }, (_, hour) => String(hour).padStart(5)).join(''));
+console.log('bez    ' + naiveHours.map((value) => whole(value).padStart(5)).join(''));
+console.log('plan   ' + plannedHours.map((value) => whole(value).padStart(5)).join(''));

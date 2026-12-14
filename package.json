@@ -17,6 +17,7 @@
     "fetch:carbon": "node scripts/fetch-carbon.mjs",
     "verify:data": "node scripts/verify-prices.mjs && node scripts/verify-load.mjs",
     "verify:prices": "node scripts/verify-prices.mjs",
-    "verify:load": "node scripts/verify-load.mjs"
+    "verify:load": "node scripts/verify-load.mjs",
+    "plan": "node scripts/plan.mjs"
   }
 }

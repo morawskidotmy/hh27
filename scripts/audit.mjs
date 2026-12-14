@@ -26,51 +26,17 @@ import { readFile } from 'node:fs/promises';
 
 import { FAIRNESS_PANEL, auditFor, fairnessFor, tariffName } from '../src/lib/audit.js';
 import { parseCarbonCsv } from '../src/lib/carbon.js';
-import { DEFAULT_ANSWERS, describeAnswers, normalizeAnswers, profileFor, profileYear } from '../src/lib/profile.js';
+import { describeAnswers, profileFor, profileYear } from '../src/lib/profile.js';
 import { parsePriceCsv } from '../src/lib/series.js';
 import { billFor, dynamicOptionFor, resolveTariffs } from '../src/lib/tariff.js';
 import { localDateKey } from '../src/lib/warsaw.js';
+import { answersFromArgs, pln as plnFormat, whole as wholeFormat } from './lib/answers.mjs';
 
-const args = process.argv.slice(2);
-const flag = (name, fallback) => {
-  const at = args.indexOf(`--${name}`);
-  return at === -1 ? fallback : args[at + 1];
-};
+const { answers, operator, phases: phaseKey, targetKwh } = answersFromArgs(process.argv.slice(2));
 
-const phases = flag('phases', 'single');
-if (phases !== 'single' && phases !== 'three') {
-  console.error('--phases needs "single" or "three"');
-  process.exit(1);
-}
-const phaseKey = phases === 'three' ? 'threePhase' : 'singlePhase';
-
-const appliances = flag('appliances', null);
-const answers = normalizeAnswers({
-  people: Number(flag('people', DEFAULT_ANSWERS.people)),
-  building: flag('building', DEFAULT_ANSWERS.building),
-  heating: flag('heating', DEFAULT_ANSWERS.heating),
-  hotWater: flag('hot-water', DEFAULT_ANSWERS.hotWater),
-  cooking: flag('cooking', DEFAULT_ANSWERS.cooking),
-  appliances: appliances === null ? DEFAULT_ANSWERS.appliances : appliances.split(',').map((id) => id.trim()).filter(Boolean),
-  car: flag('car', DEFAULT_ANSWERS.car),
-  pvKwp: Number(flag('pv', DEFAULT_ANSWERS.pvKwp)),
-});
-
-/** The operator whose tariffs are the household's real choice; the default is TAURON. */
-const operator = flag('operator', 'tauron');
-
-const scale = flag('kwh', null);
-const targetKwh = scale === null ? null : Number(scale);
-if (targetKwh !== null && (!Number.isFinite(targetKwh) || targetKwh <= 0)) {
-  console.error('--kwh needs a positive number');
-  process.exit(1);
-}
-
-/** Polish number with two decimals and a normal space as the separator. */
-const plnFormat = new Intl.NumberFormat('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' });
-const pln = (value) => plnFormat.format(value).replace(/\u00a0/g, ' ');
+const pln = plnFormat;
+const whole = wholeFormat;
 const cell = (value, width) => pln(value).padStart(width);
-const whole = (value) => new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 0, useGrouping: 'always' }).format(value).replace(/\u00a0/g, ' ');
 
 const data = JSON.parse(await readFile(new URL('../src/data/tariffs.json', import.meta.url), 'utf8'));
 if (data.operators[operator] === undefined) {
@@ -89,7 +55,7 @@ const profile = profileFor(answers, timeline);
 
 const months = ['styczeń', 'luty', 'marzec', 'kwiecień', 'maj', 'czerwiec', 'lipiec', 'sierpień', 'wrzesień', 'październik', 'listopad', 'grudzień'];
 
-console.log(`Taryfy ${data.validFrom.slice(0, 4)}, grupy G, instalacja ${phases === 'three' ? 'trójfazowa' : 'jednofazowa'}.`);
+console.log(`Taryfy ${data.validFrom.slice(0, 4)}, grupy G, instalacja ${phaseKey === 'threePhase' ? 'trójfazowa' : 'jednofazowa'}.`);
 console.log(describeAnswers(answers));
 
 const deviation = audit.annualKwh / profile.referenceKwh - 1;
