@@ -241,6 +241,43 @@ refuses a response whose resolution, unit, timezone or slot count has changed.
   Stoen's G12eko was approved on 17 December 2025; three distribution operators had
   introduced such a tariff during 2025 (URE report on dynamic contracts, 2025).
 
+### The reference household, `src/lib/profile.js`
+
+A questionnaire cannot ask for a year of quarter-hours, so the product generates one. The
+generated year is checked against a published survey rather than against a number we chose:
+GUS, *Zużycie energii w gospodarstwach domowych w 2024 r.* (Statistics Poland, tablica 4 and
+§3.4), read 2026-12-14.
+
+| Fact | 2024 |
+| --- | --- |
+| electricity per household, arithmetic mean | **2 578 kWh** |
+| electricity per household, median | **2 000 kWh** |
+| decile range per household | 962 – 4 608 kWh |
+| electricity per m² of dwelling, city flat | **35.8 kWh** |
+| electricity per m² of dwelling, house | **25.1 kWh** |
+| electricity per m², national | 33.0 kWh |
+| households that heat with electricity | 7.0% |
+| households with an electric boiler or water heater | 19.4% |
+
+<https://stat.gov.pl/files/gfx/portalinformacyjny/en/defaultaktualnosci/3304/2/7/1/energy_consumption_in_households_in_2024.pdf>
+
+Two numbers are derived from it. A flat reference of `900 + 480 × persons` reproduces the
+**2 000 kWh median at the average Polish household of 2.3 persons** (2 004 kWh). A house is
+then a quarter heavier, because GUS measures a larger floor area at a lower intensity per m²
+(25.1 against 35.8). The generator itself is built from appliance budgets — a fridge at
+0.77 kWh a day, a wash at 0.9, 30 litres of hot water a person a day — so the comparison
+between its total and this reference is a real check on the budgets, and
+`test/profile.test.js` keeps every size from one to five persons, in both a flat and a
+house, within **15%** of it. Today they land between **−11%** and **+2%**, which is the
+expected direction: GUS's average includes the 7% of households that heat with electricity
+and the 19% that heat water with it, and the reference answers describe neither.
+
+**What it costs.** On the generated year the flat of four uses **2 880 kWh** and pays
+**3 218,12 zł** on TAURON G12w against **3 336,44 zł** on its G11 — **118,32 zł** a year at
+unchanged consumption — while the same household in a house with a heat pump uses
+**7 714 kWh** and the gap grows to **449,41 zł**. The two operators are not a choice: the
+household cannot change its distribution operator, so the audit compares within one.
+
 ### The 2026 household tariffs, `src/data/tariffs.json`
 
 Two sellers of last resort and the two distribution operators they are paired with, for

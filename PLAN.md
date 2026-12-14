@@ -3,39 +3,48 @@
 The backlog the loop executes, in order. One item per iteration unless an item is trivial.
 Every item ends with something checkable — a command, a number, or a rendered screen.
 
-**Next three:** turn eight answers into a year-long profile · the audit screen with the
-headline sentence and the fairness view · the dynamic contract as a seventh option.
+**Next three:** the audit screen with the headline sentence and the fairness view · a meter
+import that replaces the questionnaire · the dynamic contract as a seventh option.
 
 ## Where the project is
 
-A running skeleton on real data, with three bundled years on one timeline, a transcribed
-2026 tariff table for two sellers and two operators, and an engine that turns a year of
-quarter-hours into a bill. One page shows a real PSE day (2026-12-13), lets you pick
-appliances, and places them on the cheapest feasible window, with the saving against a
-typical evening schedule. The whole of 2025 is bundled three times, slot for slot on the
-same 35 040 quarter-hours: 239 kB of day-ahead prices, 309 kB of national load and 242 kB of
-grid carbon intensity, each with a script that rebuilds it and a test that pins it. 80 tests
-pass with no install step.
+A running skeleton on real data: three bundled years on one timeline, a transcribed 2026
+tariff table for two sellers and two operators, an engine that turns a year of quarter-hours
+into a bill, and a questionnaire that turns eight answers into that year. One page shows a
+real PSE day (2026-12-13), lets you pick appliances, and places them on the cheapest feasible
+window, with the saving against a typical evening schedule. The whole of 2025 is bundled three
+times, slot for slot on the same 35 040 quarter-hours: 239 kB of day-ahead prices, 309 kB of
+national load and 242 kB of grid carbon intensity, each with a script that rebuilds it and a
+test that pins it. 93 tests pass with no install step.
 
 ```bash
-npm test              # 80 tests, node --test
+npm test              # 93 tests, node --test
 npm run dev           # http://localhost:5173
-npm run audit         # a year's bill under every bundled tariff, 2 000 kWh by default
+npm run audit         # the default flat of four under every bundled tariff
+npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
 npm run audit -- --kwh 6000 --phases three
 npm run verify:data   # re-fetch 9 days from PSE (4 price, 5 load), compare to the last decimal
 npm run fetch:carbon  # rebuild the carbon year from one request, about three seconds
 ```
 
-What the 2026 tariffs say, and what the audit already answers: a 2 000 kWh flat of four with
-an evening-peaked shape pays **2 286,89 zł** on TAURON G12w and **2 602,86 zł** on PGE G12,
-a spread of **315,97 zł** — but a household cannot choose its operator, so the number it can
-act on is smaller. Within TAURON the three groups span **91 zł** a year and within PGE
-**170 zł**; the two regulated G11 energy prices differ by 0.12 gr per kWh, 2.40 zł netto on a
-2 000 kWh year, so the seller barely matters and the *group* is the decision. At 6 000 kWh,
-the house with a heat pump, the spread grows to **1 009,65 zł**, because almost all of it is
-a per-kWh difference and the fixed charges do not scale. Both sellers' G11 bills at 1 800 kWh
-reproduce the published annual figures to the grosz, which is the check that the
-transcription and the invoice chain are both right.
+**The generated household.** Eight answers build 35 040 values on the bundled timeline out of
+component budgets — a fridge at 0.77 kWh a day, a wash at 0.9, 30 litres of hot water a person
+a day, 85 kWh of heat per m² in a house at a heat pump's SCOP of 3.2 — and the total lands
+within 15% of GUS's 2024 survey for every size from one to five persons, in a flat and in a
+house (today between −11% and +2%, low because GUS's average includes the 7% of households
+that heat with electricity). The shape is tested as well as the total: the flat of four peaks
+at 20:00 and sits below half its mean between 01:00 and 04:00, the heat-pump house is **2.8×**
+heavier in winter than in summer and a resistance-heated one **7.0×**, and panels only ever
+lower the metered year.
+
+**What the audit says.** The flat of four uses **2 880 kWh** and pays **3 336,44 zł** on
+TAURON G11 against **3 218,12 zł** on G12w — **118,32 zł** a year at unchanged consumption,
+decided by the shape alone. The same household in a house with a heat pump uses **7 714 kWh**
+and the gap grows to **449,41 zł**, where the winter is what moves it. Across operators the
+spread is **484,40 zł**, but a household cannot change its operator, so the number it can act
+on is the smaller one inside TAURON. Both sellers' G11 bills at 1 800 kWh still reproduce the
+published annual figures to the grosz, which is the check that the transcription and the
+invoice chain are both right.
 
 What the 2025 prices say, and what the product is built on: the year averages
 **441.87 zł/MWh**, ran from **−532.33** (19 June, 14:00) to **1 864.27** (2 June, 20:00),
@@ -73,17 +82,17 @@ they part.
 
 ## Phase 2 — the household
 
-- [ ] Questionnaire to a year-long hourly profile — eight answers produce 35 040 values on the bundled timeline, which is the array `billFor` in `src/lib/tariff.js` already takes, and the annual total lands within 15% of the URE average for that household size
-- [ ] Validate the generated profile against a known shape — a household with no heat pump peaks in the evening and is flat at night; a heat pump household has a winter/summer ratio above 2
+- [x] Questionnaire to a year-long hourly profile — `src/lib/profile.js` turns the eight questions in `QUESTIONS` into 35 040 values on the bundled timeline, the array `billFor` already takes; `test/profile.test.js` keeps every size from one to five persons, in a flat and in a house, within 15% of GUS's 2024 reference (2 000 kWh median at 2.3 persons, 25.1 kWh per m² in a house against 35.8 in a city flat) and they land between −11% and +2%; `npm run audit` takes the same answers as flags
+- [x] Validate the generated profile against a known shape — the flat of four peaks at 20:00 and sits below half its mean between 01:00 and 04:00, the heat-pump house is **2.8×** heavier in winter than in summer and the resistance-heated one **7.0×**, and panels never raise the metered year; four tests, no screenshots
 - [ ] Import a meter export — a CSV of timestamped kWh is parsed in the browser, validated, and replaces the generated profile; malformed files produce a Polish error, not a stack trace
 
 ## Phase 3 — the audit
 
-- [x] Cost engine: a profile and a tariff give a yearly bill — `src/lib/tariff.js` splits a year of quarter-hours into energy, network charge, three levies, excise, standing charge, capacity charge and abonament, then VAT on the whole; the three published annual bills match to the grosz, the capacity band reads the total to the watt-hour so a year of exactly 1 200 kWh stays in its band, and `npm run audit` prints the ranked bills for a stated 2 000 kWh shape
-- [ ] Audit across every bundled tariff and operator — the engine can already rank them (`npm run audit`); what is missing is the report itself, with the gap against the tariff the household is on now
+- [x] Cost engine: a profile and a tariff give a yearly bill — `src/lib/tariff.js` splits a year of quarter-hours into energy, network charge, three levies, excise, standing charge, capacity charge and abonament, then VAT on the whole; the three published annual bills match to the grosz, the capacity band reads the total to the watt-hour so a year of exactly 1 200 kWh stays in its band, and `npm run audit` prints the ranked bills for the generated household
+- [x] Audit across every bundled tariff and operator — the engine ranks them and `npm run audit` now prints the generated household's ranking with the gap against its own G11: **118,32 zł** for the flat of four, **449,41 zł** for the heat-pump house, against a **484,40 zł** spread across two operators that a household cannot choose between; the fairness view moves to the report screen
 - [ ] Dynamic contract as a seventh option — priced off the day-ahead curve we bundle plus a published seller margin, with the error against TGE's Fixing I stated rather than hidden, and G14dynamic's four usage classes on the network side
 - [ ] Fairness view — for each tariff, who pays more than on the current one, so the report cannot recommend a tariff that hurts the household it is shown to
-- [ ] Report screen — the ranked list, the headline sentence with a złoty figure, and the "przy niezmienionym zużyciu" label visible without scrolling; the CO₂ figure carries its estimate label and its method one tap away
+- [ ] Report screen — the questionnaire, the ranked list, the headline sentence with a złoty figure, and the "przy niezmienionym zużyciu" label visible without scrolling; the CO₂ figure carries its estimate label and its method one tap away
 
 ## Phase 4 — the plan
 

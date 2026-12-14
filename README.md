@@ -26,8 +26,9 @@ npm run dev     # http://localhost:5173
 ## Test it
 
 ```bash
-npm test        # node --test, 80 tests
-npm run audit   # a year's bill under every bundled tariff
+npm test        # node --test, 93 tests
+npm run audit   # the default flat of four under every bundled tariff
+npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
 ```
 
 There are no runtime dependencies, so a clean clone runs without `npm install`.
@@ -67,12 +68,21 @@ A skeleton on one real day of PSE prices, over a bundled year:
   17:00 until 07:00;
 - a plan that puts each load in its cheapest feasible window, and the saving against a
   typical evening schedule;
+- **eight answers become a year of quarter-hours**: `src/lib/profile.js` builds the 35 040
+  values `billFor` takes from the questionnaire — people, flat or house, how it heats and
+  heats water, whether it cooks on electricity, which appliances run, the car and the panels
+  — out of component budgets rather than one round number (a fridge at 0.77 kWh a day, 30
+  litres of hot water a person a day, 85 kWh of heat per m² at a heat pump's SCOP of 3.2).
+  The year lands within 15% of GUS's 2024 survey for every size from one to five persons, in
+  a flat and in a house, peaks at 20:00 without a heat pump, and runs 2.8× heavier in winter
+  with one;
 - **the 2026 household tariffs**, transcribed from the URE decisions of 17 December 2025 for
   TAURON and PGE, groups G11, G12 and G12w, with every zone schedule and every levy. The
   engine turns a year of quarter-hours into an itemised bill — energy, network, three levies,
   excise, standing charge, capacity charge, abonament, then VAT — and reproduces three
-  published annual bills to the grosz. `npm run audit` prints the ranked result for a stated
-  household;
+  published annual bills to the grosz. `npm run audit` prints the ranked result for the
+  household the answers describe, with the gap against its own G11: 118,32 zł a year for the
+  flat of four on TAURON G12w, 449,41 zł for the house with a heat pump;
 - tests that check the chosen window against a brute-force search, that no load overruns
   its deadline, that an overnight window wraps past midnight, that the bundled years have
   every quarter-hour of every local day including the two the clock changes, that the
@@ -80,8 +90,9 @@ A skeleton on one real day of PSE prices, over a bundled year:
   zone boundary is where the tariff says it is in Polish local time.
 
 It is a skeleton: loads are placed independently, so the main fuse is not yet a constraint,
-the household is a stated shape rather than a questionnaire, and there is no audit screen
-yet. `PLAN.md` is the order the rest happens in.
+and the page still shows one day of prices for a stated appliance set. The questionnaire and
+the year audit are in the library and the CLI until the report screen lands. `PLAN.md` is the
+order the rest happens in.
 
 ## Layout
 
@@ -93,13 +104,14 @@ src/lib/prices.js     price series, window cost, cheapest window
 src/lib/load.js       the national load year, same codec under its own column
 src/lib/carbon.js     the fuel factors, the method, and one quarter-hour's intensity
 src/lib/schedule.js   appliances, windows, the day plan
+src/lib/profile.js    the eight questions, and a year of quarter-hours from them
 src/lib/tariff.js     zones, holidays, and a year of quarter-hours as a bill
 src/lib/holidays.js   the statutory non-working days, computed from Easter
 src/lib/warsaw.js     Polish wall clock: the EU summer-time rule, local dates
 src/lib/format.js     Polish number formatting
 src/data/             bundled datasets, with provenance in each file
 scripts/serve.mjs     static file server for development
-scripts/audit.mjs     a year's bill under every bundled tariff, for a stated household
+scripts/audit.mjs     the questionnaire as flags, the generated year, and every tariff's bill
 scripts/lib/          the PSE fetch, the dense year and the spot check, shared by both datasets;
                       the energy-charts mix, one year per request
 scripts/fetch-prices.mjs   rebuild a year of prices from PSE

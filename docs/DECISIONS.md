@@ -270,3 +270,41 @@ needs its own iteration and its own entry here.
 **Cost.** The audit's best tariff is a regulated one for now, and the interesting claim —
 that a household which moves load beats every regulated tariff — waits one iteration. The
 interface must say which operators and groups it covers rather than implying it is complete.
+
+## 2026-12-14 — The household is a model of components, anchored to GUS
+
+**Decision.** Eight answers become 35 040 quarter-hours by summing components that each have
+an annual budget and a shape in time: the always-on background (fridge, standby, lighting,
+electronics, cooking), hot water, space heating, the car, and the laundry. The budgets come
+from appliance arithmetic written next to each constant — a fridge-freezer at 0.77 kWh a day,
+a wash at 0.9, 30 litres of hot water a person a day from 10 to 55 °C, 85 kWh of heat per m²
+a year in a house at a heat pump's SCOP of 3.2. The total is then checked against GUS's 2024
+survey (2 000 kWh median, 2 578 mean, 35.8 kWh per m² in a city flat against 25.1 in a
+house), and `test/profile.test.js` keeps every size from one to five persons, in both a flat
+and a house, within 15% of a reference of `900 + 480 × persons`.
+
+**Why.** The audit's whole claim is that the *shape* decides which tariff is cheaper, so the
+generated year has to carry a shape that is plausible hour by hour: an evening peak, a quiet
+night, a winter that a heat pump makes three times heavier than summer, and a car that
+charges when it comes home. A single annual figure cannot do that. Building the year from
+components also makes the number explainable — the report can say *what* uses the
+electricity — and it makes a wrong coefficient fail a test instead of moving every bill in
+the product by a few percent.
+
+**Rejected.** *Scaling one published annual kWh figure by one hourly shape* — the same shape
+cannot be right for a flat of four and a house with a heat pump, and the heat-pump shape is
+the one the second persona buys the product for. *Asking for the annual kWh as the only
+input* — it is the one number a household knows from its bill, which is why `--kwh` still
+scales the generated year, but a total alone prices a flat tariff and nothing else. *A model
+fitted on smart-meter data* — no public Polish household load at 15 minutes is bundled, and a
+fitted model could not be read out loud on the "Dlaczego" screen. *Using URE's 0.9198 zł/kWh
+average price as the target* — it is a price, not a consumption, and against the 2026
+tariffs it would have put every generated bill 20-30% away from its own reference.
+
+**Cost.** Every coefficient is a stated assumption, and a household whose habits differ from
+the model's will see a wrong annual total; the meter import in `PLAN.md` is the fix, and the
+interface labels the profile as an estimate until then. The shape is hourly, so quarter-hour
+values are steps, which is invisible in a bill but visible in a chart. Two things are
+deliberately left out of the money: PV counts only the self-consumed part of production, so
+a prosumer's net-billing credit is missing, and the car charges in the evening, which is the
+"unchanged consumption" baseline the audit is built on rather than a good habit.

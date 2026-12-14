@@ -41,11 +41,12 @@ poverty is one of the competition's own listed areas.
 Three concrete Polish households. The first two are the product; the third is how it
 spreads.
 
-- **The flat in a block, family of four.** About 2 000 kWh a year, flat G11, no panels, no
-  car. Washing machine and dishwasher. The bill is a fixed annoyance and they have never
-  compared tariffs. *What they need:* one number — how much a year they are leaving on the
-  table — and a schedule that requires no new hardware.
-- **The house with a heat pump and a roof.** About 6 000 kWh, 6 kWp of panels on
+- **The flat in a block, family of four.** About 2 900 kWh a year — the generator's figure
+  for this household — flat G11, no panels, no car. Washing machine and dishwasher. The bill
+  is a fixed annoyance and they have never compared tariffs. *What they need:* one number —
+  how much a year they are leaving on the table — and a schedule that requires no new
+  hardware.
+- **The house with a heat pump and a roof.** About 7 700 kWh, 6 kWp of panels on
   net-billing, an electric car arriving next year. Already interested, already confused by
   the deposit, the hourly versus monthly settlement, and the evening peak that eats the
   benefit. *What they need:* when to charge, when to preheat, and whether the dynamic
