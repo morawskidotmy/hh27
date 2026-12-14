@@ -450,3 +450,105 @@ neighbour sees four, and the interface has to stay honest about why. The index i
 series while the contract settles hourly; the audit prices both and they agree to the grosz
 only because the generated profile is hourly, which is a property of the model rather than of
 the contract, and the report says exactly that.
+
+## 2026-12-14 — A load is an energy budget with a peak, and the fuse sees the peak
+
+**Decision.** `src/lib/schedule.js` describes a flexible load as one cycle: `kwh` of energy,
+`peakKw` for its first `peakMinutes`, and a `minutes` run that ends at a deadline. The wash is
+0.9 kWh with a 2 kW heater for its first quarter-hour over two hours, the dishwasher 1 kWh and
+1.8 kW, the car 18 kWh at 7.4 kW for two and a half hours. The scheduler prices the energy and
+constrains the peak.
+
+**Why.** The two numbers answer two different questions and the product needs both. The bill
+sees kilowatt-hours, so a load that claimed 4 kWh per wash would have made the plan's saving
+four times too large and put the flexible load at 1 300 kWh a year in a household whose whole
+appliance budget is 380. The fuse sees the heater, so a load modelled as its average — 0.45 kW
+across a wash — would never bind and the "shared fuse" claim would be decoration. Splitting the
+cycle into a peak and a tail is the smallest model that is honest about both.
+
+**Cost.** A cycle's shape is an assumption, not a measurement: a real wash draws its heater in
+bursts and a real car tapers. The energy is the number the report already uses (a wash is
+`55 kWh × people` a year, so a household of four moving everything it can is moving 380 kWh,
+which is exactly the profile's appliance budget), and the peak is the appliance's rating. The
+shape is one array, so a better one is a one-line change.
+
+## 2026-12-14 — The connection is the household's, and a car is why it changes
+
+**Decision.** `connectionKw(answers)` gives a flat 5.75 kW (single-phase 25 A), a house 11 kW
+(three-phase 16 A), and any household with a car 11 kW, because a 7.4 kW charger is not
+installed on less. The scheduler takes it as a hard cap on the background plus every planned
+load, and the page prints which connection it used and why.
+
+**Rejected.** *One global fuse setting* — a flat of four and a house with a heat pump and a car
+do not have the same connection, and a single number would have made the constraint either
+vacuous or impossible. *A fuse the user types in* — one more question in a questionnaire whose
+point is that eight answers are enough, for a number the answers already imply. *Ignoring the
+background* — the house draws about 2 kW in a winter evening, which is most of the difference
+between a plan that fits and one that does not.
+
+**Cost.** The figures are stated assumptions rather than measurements, and a household whose
+connection differs will see the wrong constraint. The answers do not ask about the connection,
+so the mapping is a model; it is printed next to the plan, and `--fuse` overrides it in the CLI.
+
+## 2026-12-14 — The scheduler is an exact search; the year is solved a day at a time
+
+**Decision.** `schedule()` walks each load's feasible starts in cost order, with the sum of the
+remaining loads' own cheapest starts as a bound, and returns the cheapest combination that fits
+both the window and the fuse. It is exact: `test/schedule.test.js` compares it to a brute force
+over every combination of starts on the bundled day at four fuse sizes. `planYearFor()` runs one
+such solve per day, on the day's slice of the year, with the background and the previous nights'
+placements already in the usage array.
+
+**Why.** Three loads and about sixty feasible starts each is a space a laptop can search
+exhaustively, so there is no reason to approximate. The bound is what makes it fast: the first
+solution found is already near-optimal, and every branch that cannot beat it is cut. The year is
+not one giant search — 1 095 loads over 35 040 slots — because a day's loads only interact with
+the same day and the night before, and the car's window crosses midnight into a range the next
+morning's solve can see.
+
+**Rejected.** *A dynamic program over slots with the set of loads placed so far* — the state
+explodes as soon as a load can start anywhere in a sixteen-hour window, and the bound-pruned
+depth-first search is both smaller and easier to explain. *An epsilon tie-break that prefers a
+lower peak among near-equal costs* — it would have stopped both appliances landing in the same
+cheapest quarter-hour, which is what the page shows on the bundled day, but it makes the
+"exact" claim fuzzy for a cosmetic gain. The plan is allowed to raise the household's own peak
+as long as it stays under the fuse; what matters nationally is that the load leaves the evening,
+and it does.
+
+**Cost.** The year is greedy across days: a charge placed at 03:00 can make the next morning's
+wash more expensive than a jointly optimal plan would have. The gap is unmeasured and small —
+the car charges every third night — and the alternative is a model nobody can read out loud.
+A day with no feasible placement is reported as `infeasibleDays` rather than silently dropped.
+
+## 2026-12-14 — The plan is priced on the flexible loads, and the whole bill is the audit minus that
+
+**Decision.** `planYearFor` returns the kilowatt-hours the cycles put in each slot for the usual
+times and for the planned ones, and `billPlanYear` bills both under each candidate tariff. The
+saving is the difference between those two bills. The whole household's bill after the plan is
+the audit's bill for the same tariff minus that saving, because the rest of the house does not
+move.
+
+**Why.** The alternative — rebuild the household year as "everything except the flexible loads,
+plus real cycles" — puts a different year in front of the report: the profile smears the
+appliance budget across the evening, so a re-synthesised year priced under the dynamic contract
+came out 31 zł away from the figure the report prints for the same household, and a reader who
+checked would have found two answers. Measuring the cycles and subtracting is exact: the fixed
+part is identical in both arms of the same tariff, so the difference in the flexible loads is
+the difference in the bill.
+
+**Cost.** The plan's figures are about the flexible loads, not the household, and the page has
+to say so: it prints the cycles, their energy and the saving, and the report keeps the bill.
+
+**What the year says, and it is not what the pitch assumed.** Moving the flat of four's wash and
+dishwasher is worth 205,07 zł a year on the dynamic contract, which is 71% of the 288,20 zł that
+contract adds at unchanged habits: it does not pay for the contract, and the dynamic row stays
+dearer than G11 while G12w stays cheapest. The heat-pump house with a car recovers 91% of its
+1 048,76 zł premium and is still 98,81 zł short. Priced across all eight panel households with
+their own plans, the dynamic contract loses to G11 for every one of them — the closest is the
+five-person flat that cooks on gas, **0,03 zł** short — and every one of the eight lands on G12w.
+So in 2025 the dynamic contract did not win for any household we model, even with a plan: the
+evening was too expensive against the regulated price lists. The report says that instead of
+promising a tariff the data does not support. What the plan does buy is real — 205 zł for the
+flat, 979 zł for the house, and the house's usual evening no longer breaks its own fuse — and a
+year in which the exchange is calmer, or a household with more flexible load, would move the
+answer. That is a sentence the audit can print when the data changes, because it is computed.

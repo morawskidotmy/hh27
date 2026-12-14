@@ -26,9 +26,11 @@ npm run dev     # http://localhost:5173
 ## Test it
 
 ```bash
-npm test        # node --test, 123 tests, about three seconds
+npm test        # node --test, 140 tests, a few seconds
 npm run audit   # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
+npm run plan    # a year of cycles placed under a deadline and the household's fuse
+npm run plan -- --building house --heating heatPump --hot-water heatPump --car ev
 ```
 
 There are no runtime dependencies, so a clean clone runs without `npm install`.
@@ -58,7 +60,7 @@ prices that year under every tariff of the operator the household is on:
   current bill, the cheapest one, the difference and the metered year, then every tariff ranked
   with the zone split, then the CO₂ estimate with its method one tap away. The questions sit in
   a column beside it at 980 px and wider, so a changed answer moves a number that is already on
-  screen: 37 ms per answer, because `src/lib/calendar.js` answers the local calendar once per
+  screen: 40 ms per answer, because `src/lib/calendar.js` answers the local calendar once per
   timeline instead of once per slot;
 - **the dynamic contract, priced off the real year**: TAURON's cennik is RDN Fixing I plus
   8,42 gr/kWh netto, which is the seller's published 0,1097 zł/kWh brutto once excise and VAT
@@ -74,9 +76,14 @@ prices that year under every tariff of the operator the household is on:
   nobody in the panel, while G12 costs one household 15,40 zł more — a five-person flat that
   cooks on gas — and the report names it. The dynamic contract is dearer for all eight at
   unchanged consumption, from 114,95 zł to 1 685,61 zł;
-- the quarter-hour price curve for 2026-12-13, from the PSE `rce-pln` API, with three flexible
-  loads placed in their cheapest feasible window and the saving against a typical evening
-  schedule;
+- **the plan, under a deadline and a fuse**: `src/lib/schedule.js` places each cycle inside its
+  window — the wash finishes by 23:00, the car is full by 07:00 — and never lets the household
+  plus its background draw more than the connection allows, 5,75 kW for a flat and 11 kW for a
+  house or a car. The search is exact, checked against a brute force over every combination of
+  starts on the bundled day at four fuse sizes. A year of it is solved a day at a time:
+  **365 days, zero deadlines missed, zero quarters above the fuse**, in 21 ms. The page shows
+  the real 2026-12-13 curve with the plan on it and the fuse it has to respect; `npm run plan`
+  prints the year;
 - **a full year of real prices**, 2025 as 35 040 quarter-hours in 239 kB: minimum
   −532.33 zł/MWh on 19 June at 14:00, maximum 1 864.27 on 2 June at 20:00, and 1 414
   negative slots. Every one of the 384 rows re-checked against PSE matched exactly;
@@ -88,8 +95,13 @@ prices that year under every tariff of the operator the household is on:
   per kWh, from 295 at noon on 30 June to 905 on an evening in January. The fuel factors,
   the formula and every series deliberately left out are written into the file's header, so
   the number carries its own derivation;
-- three flexible loads with their own windows, including an electric car available from
-  17:00 until 07:00, each placed in its cheapest feasible window;
+- **what the plan is worth**: on the dynamic contract the flat of four's 380 kWh of washing and
+  dishwashing cost 731,94 zł at the usual evening times and 526,87 zł placed by the scheduler —
+  **205,07 zł a year, 71%** of the 288,20 zł the dynamic contract adds at unchanged habits, so it
+  stays 83,13 zł dearer than G11 while G12w is 118,32 zł cheaper. The heat-pump house with a car
+  moves 2 540 kWh, saves **979,01 zł** on G12w and **949,95 zł** on the dynamic contract (91% of
+  its premium), and stops the usual evening from breaking its own 11 kW connection in 6
+  quarter-hours of the year. On a flat tariff the plan is worth nothing, which is the point;
 - **eight answers become a year of quarter-hours**: `src/lib/profile.js` builds the 35 040
   values `billFor` takes from the questionnaire — people, flat or house, how it heats and
   heats water, whether it cooks on electricity, which appliances run, the car and the panels
@@ -112,12 +124,12 @@ prices that year under every tariff of the operator the household is on:
   boundary is where the tariff says it is in Polish local time, and that the fast calendar
   agrees with the readable date functions on all 35 040 slots of 2025.
 
-It is a working calculator with three gaps left in the open: loads are placed independently, so
-the main fuse is not yet a constraint; the consumption year is a model rather than a meter
-reading — the CSV import in `PLAN.md` is the fix; and the dynamic contract is priced on the
-household's current distribution group, because the G14dynamic zones come from a compass PSE
-publishes a day ahead and that history is not bundled. The scheduler, the forecast and the
-scale view are next; `PLAN.md` is the order they happen in.
+It is a working calculator with three gaps left in the open: the consumption year is a model
+rather than a meter reading — the CSV import in `PLAN.md` is the fix; the plan runs on the
+published day-ahead curve, not on a forecast of tomorrow's; and the dynamic contract is priced
+on the household's current distribution group, because the G14dynamic zones come from a compass
+PSE publishes a day ahead and that history is not bundled. The forecast, the złoty/CO₂ slider
+and the scale view are next; `PLAN.md` is the order they happen in.
 
 ## Layout
 
@@ -128,7 +140,8 @@ src/lib/series.js     the bundled years: the dense CSV codec and the slot timeli
 src/lib/prices.js     price series, window cost, cheapest window
 src/lib/load.js       the national load year, same codec under its own column
 src/lib/carbon.js     the fuel factors, the method, and one quarter-hour's intensity
-src/lib/schedule.js   appliances, windows, the day plan
+src/lib/schedule.js   cycles, windows, the fuse, and an exact constrained search
+src/lib/plan-year.js  365 days of cycles at the usual times and at the planned ones
 src/lib/profile.js    the eight questions, and a year of quarter-hours from them
 src/lib/calendar.js   the local calendar of a timeline, once, for every slot
 src/lib/tariff.js     zones, holidays, and a year of quarter-hours as a bill
@@ -139,6 +152,7 @@ src/lib/format.js     Polish number formatting
 src/data/             bundled datasets, with provenance in each file
 scripts/serve.mjs     static file server for development
 scripts/audit.mjs     the questionnaire as flags, the generated year, and every tariff's bill
+scripts/plan.mjs      the same household, a year of planning, and what it is worth
 scripts/lib/          the PSE fetch, the dense year and the spot check, shared by both datasets;
                       the energy-charts mix, one year per request
 scripts/fetch-prices.mjs   rebuild a year of prices from PSE
