@@ -1,0 +1,123 @@
+#!/usr/bin/env node
+/**
+ * Rebuild the bundled day the plan screen works on: one local calendar day of
+ * Polish day-ahead prices from PSE and the same day's grid carbon intensity from
+ * energy-charts.
+ *
+ *   node scripts/fetch-day.mjs --date 2026-12-13
+ *
+ * The two series have to be the same day, because the screen draws them on one
+ * chart and the slider trades one against the other: a price day paired with
+ * another year's carbon would be a picture of two days that never happened. The
+ * price comes from the same endpoint and the same slot arithmetic as the bundled
+ * year (`scripts/lib/pse.mjs`), and the intensity from the same factors and the
+ * same formula as `carbon-2025.csv` (`src/lib/carbon.js`), so a number on the
+ * plan card and a number in the report come from one method.
+ *
+ * The file is small and the source publishes a day ahead, so the day can be
+ * refreshed whenever the demo needs a current one; `npm run verify:data` checks
+ * the years, and `test/tradeoff.test.js` pins what this file says.
+ */
+
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+
+import { carbonIntensity } from '../src/lib/carbon.js';
+import { localDateKey } from '../src/lib/warsaw.js';
+import { ENERGY_CHARTS, fetchMixDay } from './lib/energy-charts.mjs';
+import { PSE, fetchDay } from './lib/pse.mjs';
+
+function parseArgs(argv) {
+  const args = { date: localDateKey(Date.now()), out: null };
+  for (let i = 0; i < argv.length; i++) {
+    const flag = argv[i];
+    if (flag === '--date') args.date = argv[++i];
+    else if (flag === '--out') args.out = argv[++i];
+    else throw new Error(`unknown argument: ${flag}`);
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(args.date)) throw new Error('--date must be YYYY-MM-DD');
+  args.out ??= `src/data/day-${args.date}.json`;
+  return args;
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+
+  console.log(`fetching prices and the generation mix for ${args.date}`);
+  const [priceRows, mix] = await Promise.all([
+    fetchDay(PSE.prices.api, args.date, PSE.prices.field),
+    fetchMixDay(args.date),
+  ]);
+
+  if (priceRows.length === 0) throw new Error(`PSE reports no prices for ${args.date}`);
+  if (priceRows.length !== mix.rows.length) {
+    throw new Error(`${priceRows.length} prices against ${mix.rows.length} mix slots`);
+  }
+
+  // Both sources mark the start of the slot on the same UTC grid, so a slot the
+  // two disagree about is a bug rather than a missing quarter-hour.
+  for (let i = 0; i < priceRows.length; i++) {
+    if (priceRows[i].startUtc !== mix.rows[i].startUtc) {
+      throw new Error(`slot ${i}: price at ${priceRows[i].startUtc}, mix at ${mix.rows[i].startUtc}`);
+    }
+  }
+
+  const prices = priceRows.map((row) => {
+    const value = Number(row.value);
+    if (!Number.isFinite(value)) throw new Error(`unreadable price ${row.value}`);
+    return Math.round(value * 100) / 100;
+  });
+  const carbon = mix.rows.map((row) => {
+    const value = carbonIntensity(row.values);
+    if (!(value > 0 && value < 1500)) throw new Error(`slot ${row.startUtc}: ${value} g CO2eq/kWh is not a grid mix`);
+    return Math.round(value * 100) / 100;
+  });
+
+  const day = {
+    meta: {
+      day: args.date,
+      slots: prices.length,
+      slotMinutes: 15,
+      startUtc: priceRows[0].startUtc,
+      unit: 'PLN/MWh',
+      carbonUnit: 'g CO2eq/kWh',
+      source: 'PSE, cena RCE (rynek dnia następnego), 15 min',
+      sourceUrl: PSE.prices.api,
+      carbonSource: `${ENERGY_CHARTS.source}; lifecycle factors as in carbon-2025.csv`,
+      carbonLicence: mix.license,
+      carbonGeneratedAt: mix.generatedAt,
+      fetchedAt: localDateKey(Date.now()),
+    },
+    prices,
+    carbon,
+  };
+
+  const outPath = resolve(args.out);
+  await mkdir(dirname(outPath), { recursive: true });
+  const text = `${JSON.stringify(day, null, 1)}\n`;
+  await writeFile(outPath, text);
+
+  // Read it back, so a malformed file cannot ship.
+  const reloaded = JSON.parse(text);
+  if (reloaded.prices.length !== prices.length || reloaded.carbon.length !== carbon.length) {
+    throw new Error('written file does not parse back to the same slot count');
+  }
+
+  const stat = (values) => ({
+    min: Math.min(...values),
+    max: Math.max(...values),
+    mean: values.reduce((sum, value) => sum + value, 0) / values.length,
+  });
+  const price = stat(prices);
+  const co2 = stat(carbon);
+  console.log(`  ${prices.length} slots, ${(text.length / 1024).toFixed(1)} kB -> ${outPath}`);
+  console.log(
+    `  prices ${price.min.toFixed(2)}..${price.max.toFixed(2)} PLN/MWh, mean ${price.mean.toFixed(2)}; ` +
+      `carbon ${co2.min.toFixed(2)}..${co2.max.toFixed(2)} g CO2eq/kWh, mean ${co2.mean.toFixed(2)}`,
+  );
+}
+
+main().catch((error) => {
+  console.error(`fetch-day failed: ${error.message}`);
+  process.exitCode = 1;
+});

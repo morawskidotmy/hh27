@@ -57,7 +57,18 @@ test('a source with no factor is refused, not quietly left out', () => {
   // The failure this guards against: upstream adds a fuel, the sum silently
   // covers less generation, and the intensity drifts without an error.
   assert.throws(() => carbonIntensity({ fossil_hard_coal: 1000, nuclear: 500 }), /no emission factor for "nuclear"/);
-  assert.throws(() => carbonIntensity({ solar: 1000, battery: 500 }), /no emission factor for "battery"/);
+  assert.throws(() => carbonIntensity({ solar: 1000, geothermal: 500 }), /no emission factor for "geothermal"/);
+});
+
+test('the series only a 2026 mix carries are priced, not refused', () => {
+  // Poland's first offshore farm and grid batteries appear in the 2026 mixes
+  // and never in 2025. Refusing them would have stopped the day fetch; pricing
+  // them wrongly would have moved every number on the plan screen.
+  assert.equal(carbonIntensity({ wind_offshore: 2000 }), 12);
+  // A battery discharges at zero: its energy was bought at the charging slot.
+  assert.equal(carbonIntensity({ fossil_hard_coal: 1000, battery: 1000 }), 1001 / 2);
+  // Charging is consumption, so it is skipped rather than subtracted.
+  assert.equal(carbonIntensity({ fossil_hard_coal: 1000, battery_consumption: -400 }), 1001);
 });
 
 test('a slot with no generation has no intensity', () => {

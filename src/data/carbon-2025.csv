@@ -13,20 +13,23 @@
 # factor biomass: 230 (IPCC AR5 Annex III, table A.III.2: dedicated biomass, median)
 # factor other_renewables: 38 (IPCC AR5 Annex III, table A.III.2: geothermal median, the closest "other renewable" row)
 # factor wind_onshore: 11 (IPCC AR5 Annex III, table A.III.2: wind onshore, median)
+# factor wind_offshore: 12 (IPCC AR5 Annex III, table A.III.2: wind offshore, median)
 # factor solar: 48 (IPCC AR5 Annex III, table A.III.2: utility-scale PV, median)
 # factor hydro_run_of_river: 24 (IPCC AR5 Annex III, table A.III.2: hydropower, median)
 # factor hydro_water_reservoir: 24 (IPCC AR5 Annex III, table A.III.2: hydropower, median)
 # factor hydro_pumped_storage: 0 (pumped storage: the energy was bought at the charging slot, where its emissions are counted)
+# factor battery: 0 (grid battery discharge: the energy was bought at the charging slot, where its emissions are counted)
 # not counted load: demand, not supply
 # not counted residual_load: derived: load minus wind and solar, not a source
 # not counted renewable_share_of_load: a share in per cent, not megawatts
 # not counted renewable_share_of_generation: a share in per cent, not megawatts
 # not counted cross_border_electricity_trading: net imports; the neighbouring mix is not in this file
 # not counted hydro_pumped_storage_consumption: consumption, and its emissions sit at the charging slot
+# not counted battery_consumption: charging a grid battery, and its emissions sit at the charging slot
 # source: energy-charts.info / Fraunhofer ISE, public_power (net public generation), 15 min
 # sourceUrl: https://api.energy-charts.info/v2/public_power
 # licence: CC BY 4.0 (creativecommons.org/licenses/by/4.0), attribution: energy-charts.info
-# fetched: 2026-12-14T13:55:49Z
+# fetched: 2026-12-14T15:32:09Z
 # period: 2025-01-01 00:00 .. 2026-01-01 00:00 local
 # start-utc: 2024-12-31T23:00:00Z
 # step-minutes: 15

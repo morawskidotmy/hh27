@@ -19,6 +19,12 @@
  * gets two rows because it is half of Polish generation and lignite is
  * materially worse than hard coal, which the IPCC's single "Coal - PC" row
  * cannot express.
+ *
+ * Two series only the 2026 mixes carry get the same treatment as their 2025
+ * neighbours: offshore wind a lifecycle median of its own, and a grid battery
+ * zero, because the energy it discharges was bought at the charging slot, where
+ * its emissions are counted. `PLAN.md` carried that as an open question until a
+ * 2026 day was needed for the plan screen; the answer is here and in the tests.
  */
 
 import { parseDenseCsv, serializeDenseCsv } from './series.js';
@@ -90,6 +96,10 @@ export const EMISSION_FACTORS = {
     factor: 11,
     source: 'IPCC AR5 Annex III, table A.III.2: wind onshore, median',
   },
+  wind_offshore: {
+    factor: 12,
+    source: 'IPCC AR5 Annex III, table A.III.2: wind offshore, median',
+  },
   solar: {
     factor: 48,
     source: 'IPCC AR5 Annex III, table A.III.2: utility-scale PV, median',
@@ -105,6 +115,10 @@ export const EMISSION_FACTORS = {
   hydro_pumped_storage: {
     factor: 0,
     source: 'pumped storage: the energy was bought at the charging slot, where its emissions are counted',
+  },
+  battery: {
+    factor: 0,
+    source: 'grid battery discharge: the energy was bought at the charging slot, where its emissions are counted',
   },
 };
 
@@ -122,6 +136,7 @@ export const NOT_GENERATION = {
   renewable_share_of_generation: 'a share in per cent, not megawatts',
   cross_border_electricity_trading: 'net imports; the neighbouring mix is not in this file',
   hydro_pumped_storage_consumption: 'consumption, and its emissions sit at the charging slot',
+  battery_consumption: 'charging a grid battery, and its emissions sit at the charging slot',
 };
 
 /**

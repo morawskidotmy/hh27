@@ -14,7 +14,7 @@
  */
 
 import { isoUtc } from '../../src/lib/series.js';
-import { localDateKey, utcFromLocal } from '../../src/lib/warsaw.js';
+import { addDays, localDateKey, utcFromLocal } from '../../src/lib/warsaw.js';
 
 /** Minutes covered by one slot. */
 export const STEP_MINUTES = 15;
@@ -74,13 +74,14 @@ export async function getJson(url, attempts = 4) {
  */
 
 /**
- * Fetch one local calendar year of the Polish generation mix.
+ * Fetch one local date range of the Polish generation mix, checked against the
+ * timeline the app uses.
  *
- * @param {number} year
+ * @param {{start: string, end: string, startUtc: number, slots: number, label: string}} range
  * @returns {Promise<MixYear>}
  */
-export async function fetchMixYear(year) {
-  const url = `${ENERGY_CHARTS.api}?country=${ENERGY_CHARTS.country}&start=${year}-01-01&end=${year}-12-31`;
+async function fetchMix({ start, end, startUtc, slots, label }) {
+  const url = `${ENERGY_CHARTS.api}?country=${ENERGY_CHARTS.country}&start=${start}&end=${end}`;
   const body = await getJson(url);
 
   if (body.timezone !== 'Europe/Warsaw') {
@@ -97,9 +98,6 @@ export async function fetchMixYear(year) {
   }
 
   const ids = body.series.map((s) => s.id);
-  const startUtc = utcFromLocal(`${year}-01-01`, '00:00');
-  const endUtc = utcFromLocal(`${year + 1}-01-01`, '00:00');
-  const expected = Math.round((endUtc - startUtc) / STEP_MS);
 
   const rows = body.data.map((record) => {
     const startUtcOfSlot = Date.parse(record.timestamp);
@@ -114,8 +112,8 @@ export async function fetchMixYear(year) {
     return { startUtc: startUtcOfSlot, values };
   });
 
-  if (rows.length !== expected) {
-    throw new Error(`${rows.length} slots for ${year}, expected ${expected}`);
+  if (rows.length !== slots) {
+    throw new Error(`${rows.length} slots for ${label}, expected ${slots}`);
   }
   if (rows[0].startUtc !== startUtc) {
     throw new Error(`first slot is ${isoUtc(rows[0].startUtc)}, expected ${isoUtc(startUtc)}`);
@@ -126,8 +124,45 @@ export async function fetchMixYear(year) {
     }
   }
 
-  console.log(`  ${year}: ${rows.length} slots, ${ids.length} series, licence "${body.license}"`);
+  console.log(`  ${label}: ${rows.length} slots, ${ids.length} series, licence "${body.license}"`);
   console.log(`  first ${localDateKey(rows[0].startUtc)}, last ${localDateKey(rows.at(-1).startUtc)}, generated ${body.generated_at}`);
 
   return { rows, ids, license: body.license, generatedAt: body.generated_at };
+}
+
+/**
+ * Fetch one local calendar year of the Polish generation mix.
+ *
+ * @param {number} year
+ * @returns {Promise<MixYear>}
+ */
+export async function fetchMixYear(year) {
+  const startUtc = utcFromLocal(`${year}-01-01`, '00:00');
+  const endUtc = utcFromLocal(`${year + 1}-01-01`, '00:00');
+  return fetchMix({
+    start: `${year}-01-01`,
+    end: `${year}-12-31`,
+    startUtc,
+    slots: Math.round((endUtc - startUtc) / STEP_MS),
+    label: String(year),
+  });
+}
+
+/**
+ * Fetch one local calendar day of the Polish generation mix, so the plan screen
+ * can price the same day it prices in złoty.
+ *
+ * @param {string} dateKey "YYYY-MM-DD", a local date
+ * @returns {Promise<MixYear>}
+ */
+export async function fetchMixDay(dateKey) {
+  const startUtc = utcFromLocal(dateKey, '00:00');
+  const endUtc = utcFromLocal(addDays(dateKey, 1), '00:00');
+  return fetchMix({
+    start: dateKey,
+    end: dateKey,
+    startUtc,
+    slots: Math.round((endUtc - startUtc) / STEP_MS),
+    label: dateKey,
+  });
 }

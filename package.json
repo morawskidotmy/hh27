@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Przesuń Prąd — planer taniej energii dla polskiego domu (Hack Heroes 2026)",
+  "description": "Przesu\u0144 Pr\u0105d \u2014 planer taniej energii dla polskiego domu (Hack Heroes 2026)",
   "engines": {
     "node": ">=22"
   },
@@ -15,6 +15,7 @@
     "fetch:prices": "node scripts/fetch-prices.mjs",
     "fetch:load": "node scripts/fetch-load.mjs",
     "fetch:carbon": "node scripts/fetch-carbon.mjs",
+    "fetch:day": "node scripts/fetch-day.mjs",
     "verify:data": "node scripts/verify-prices.mjs && node scripts/verify-load.mjs",
     "verify:prices": "node scripts/verify-prices.mjs",
     "verify:load": "node scripts/verify-load.mjs",
