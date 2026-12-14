@@ -430,6 +430,54 @@ table.plan tbody th {
   font-weight: 600;
 }
 
+/* The day plan's four columns need 349 px of their own: a phone gives the card
+   328 px at 390 and 258 at 320, so the table ran off it and scrolled the page —
+   with the car selected it did that at every phone width. Below 440 px a row
+   stops being a table row: the appliance takes the first line and its hours,
+   cost and CO₂ share the second, which fits 258 px. The roles stay in the
+   markup, and the header row is clipped rather than removed, so a screen reader
+   still reads each figure under its column name. */
+@media (max-width: 440px) {
+  #plan-table,
+  #plan-table tbody {
+    display: block;
+  }
+
+  #plan-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  #plan-table tbody tr {
+    display: grid;
+    grid-template-columns: auto auto auto;
+    justify-content: space-between;
+    column-gap: 14px;
+    padding: 10px 0;
+    border-bottom: 1px solid rgba(36, 48, 82, 0.7);
+  }
+
+  /* A day with no emission curve has one figure fewer to place. */
+  #plan-table.no-co2 tbody tr {
+    grid-template-columns: auto auto;
+  }
+
+  #plan-table th,
+  #plan-table td {
+    padding: 0;
+    border-bottom: 0;
+  }
+
+  #plan-table tbody th {
+    grid-column: 1 / -1;
+    padding-bottom: 3px;
+  }
+}
+
 .summary-row {
   display: flex;
   flex-wrap: wrap;
