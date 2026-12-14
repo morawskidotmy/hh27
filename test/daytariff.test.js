@@ -117,11 +117,20 @@ test('a tariff with one price is named flat, because nothing can be shifted for 
   assert.equal(new Set(priced.prices).size, 1);
 
   const card = dayTariffFor({ option: byId('tauron-g11'), terms, day: varied });
-  assert.match(card.note, /jedną cenę/);
-  assert.match(card.note, /^Plan liczy się pod taryfę G11, najtańszą dla tego domu/);
+  assert.equal(card.name, 'G11');
+  assert.deepEqual(card.window, { text: 'Jedna cena przez całą dobę — przesuwanie nic nie zmienia', tone: 'muted' });
+  assert.equal(card.basis, 'jedna cena z siecią i opłatami');
 });
 
-test('the note names the tariff, the recommended one, and the day the compass asks for', () => {
+test('a zone tariff has no class window, and its caption says what the curve is', () => {
+  const flat = builtDay(WORKDAY, new Array(96).fill(1000));
+  const card = dayTariffFor({ option: byId('tauron-g12w'), terms, day: flat });
+  assert.equal(card.name, 'G12w');
+  assert.equal(card.window, null);
+  assert.equal(card.basis, 'ceny stref taryfy + sieć i opłaty');
+});
+
+test('the card names the offer and the window the compass asks to avoid', () => {
   const flat = builtDay(WORKDAY, new Array(96).fill(1000));
   const clock = dayClock(flat.startUtc, 96);
   const classes = new Array(96).fill(1);
@@ -131,19 +140,19 @@ test('the note names the tariff, the recommended one, and the day the compass as
   const card = dayTariffFor({ option: g14, terms, day: flat, compass: classes, clock });
   assert.equal(card.label, `Cena na ${tariffName(g14)}`);
   assert.equal(card.onExchange, false);
-  assert.match(card.note, /najtańszą dla tego domu w raporcie roku/);
-  assert.match(card.note, /zalecane oszczędzanie \(S3\) od 06:00 do 09:00/);
-  assert.match(card.note, /0,3881 zł\/kWh zamiast 0,0893/);
+
+  // One line in amber: the hours, the two rates, and the class they belong to.
+  assert.deepEqual(card.window, {
+    text: 'Sieć droższa od 06:00 do 09:00: 0,3881\u00a0zł/kWh (S3) zamiast 0,0893',
+    tone: 'warn',
+  });
+  assert.equal(card.name, tariffName(g14));
+  assert.equal(card.basis, 'cena giełdowa + sieć i opłaty');
 
   // A day the compass leaves entirely in S2 has no window to name.
   const moving = builtDay(WORKDAY, Array.from({ length: 96 }, (_, i) => 400 + i * 10));
   const quiet = dayTariffFor({ option: g14, terms, day: moving, compass: new Array(96).fill(1), clock });
-  assert.match(quiet.note, /cała doba jest w klasie S2/);
-
-  // The CLI can price any offer; only the recommended one may claim to be it.
-  const other = dayTariffFor({ option: g14, terms, day: flat, compass: classes, clock, recommended: false });
-  assert.equal(other.note.startsWith('Plan liczy się pod taryfę Ceny Dynamiczne'), true);
-  assert.doesNotMatch(other.note, /najtańszą/);
+  assert.deepEqual(quiet.window, { text: 'Cała doba w klasie S2: sieć 0,0893\u00a0zł/kWh', tone: 'calm' });
 });
 
 test('a compass tariff without its classes falls back to the exchange and says so', () => {
@@ -154,8 +163,8 @@ test('a compass tariff without its classes falls back to the exchange and says s
   assert.equal(card.onExchange, true);
   assert.equal(card.label, 'Cena giełdowa');
   assert.deepEqual(card.prices, flat.prices);
-  assert.match(card.note, /Kompasu PSE na tę dobę nie ma/);
-  assert.match(card.note, /sieci G14dynamic nie da się wycenić/);
+  assert.deepEqual(card.window, { text: 'Bez kompasu PSE plan liczy się pod samą ceną giełdową', tone: 'muted' });
+  assert.equal(card.basis, 'tylko cena giełdowa, bez sieci');
 });
 
 test('a day of classes reads as its runs, not as 96 numbers', () => {
@@ -202,7 +211,7 @@ test('the bundled day carries the compass its card prices the recommended tariff
   assert.ok(Math.abs(at('13:00') - expected(1522.43, 'S3')) < 1e-9);
   assert.ok(Math.abs(at('13:45') - expected(1734.62, 'S3')) < 1e-9);
   assert.ok(Math.abs(at('14:00') - expected(1739.38, 'S2')) < 1e-9);
-  assert.match(card.note, /\(S3\) od 13:00 do 14:00/);
+  assert.match(card.window.text, /od 13:00 do 14:00: 0,3881\u00a0zł\/kWh \(S3\)/);
   assert.equal(card.flat, false);
 });
 

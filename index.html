@@ -118,8 +118,13 @@
 
       <section class="card" aria-labelledby="day-title">
         <h2 id="day-title">Plan na dzień</h2>
-        <p class="fineprint" id="day-source"></p>
-        <p class="fineprint" id="day-tariff"></p>
+        <p class="day-flag" id="day-flag" hidden></p>
+        <p class="day-tariff" id="day-tariff">
+          <span class="day-tariff-label">Taryfa planu</span>
+          <strong id="day-tariff-name"></strong>
+        </p>
+        <p class="day-window" id="day-window" hidden></p>
+        <p class="fineprint day-source" id="day-source"></p>
         <div id="stats" class="stats"></div>
         <div id="chart" class="chart"></div>
         <div class="slider-block" id="slider-block">

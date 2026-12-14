@@ -21,7 +21,7 @@ import { auditFor } from '../src/lib/audit.js';
 import { calendarFor } from '../src/lib/calendar.js';
 import { classCounts, parseCompassCsv } from '../src/lib/compass.js';
 import { dayClock } from '../src/lib/dayclock.js';
-import { classWindows, dayTariffFor } from '../src/lib/daytariff.js';
+import { dayTariffFor } from '../src/lib/daytariff.js';
 import { dailyLoads, dayTypeOf, forecastForDate } from '../src/lib/forecast.js';
 import { kwh, money, num } from '../src/lib/format.js';
 import { DEFAULT_ANSWERS, profileFor, profileYear } from '../src/lib/profile.js';
@@ -74,7 +74,8 @@ async function main() {
     [body, compassBody] = await Promise.all([getJson(tomorrowUrl(date)), getJson(compassUrl(date))]);
   } catch (error) {
     console.error(`  nie udało się pobrać: ${error.message}`);
-    console.error(`  ${describeDay({ kind: 'sample', date, now: Date.now(), reason: 'unreachable' }).source}`);
+    const card = describeDay({ kind: 'sample', date, now: Date.now(), reason: 'unreachable' });
+    console.error(`  ${card.method}`);
     process.exitCode = 1;
     return;
   }
@@ -86,7 +87,7 @@ async function main() {
     if (!(error instanceof DayError)) throw error;
     const reason = error.reason === 'unpublished' ? 'unpublished' : 'invalid';
     console.error(`  ${error.message}`);
-    console.error(`  ${describeDay({ kind: 'sample', date, now: Date.now(), reason }).source}`);
+    console.error(`  ${describeDay({ kind: 'sample', date, now: Date.now(), reason }).method}`);
     process.exitCode = 1;
     return;
   }
@@ -112,7 +113,8 @@ async function main() {
   console.log(`  first slot ${localClock(day.startUtc)}, last ${localClock(day.startUtc + (day.prices.length - 1) * 15 * 60_000)}`);
   console.log(`  pobrane ${localDateKey(Date.now())}`);
   console.log(`\n  ${card.heading}`);
-  console.log(`  ${card.source}`);
+  console.log(`  ${card.flag === null ? card.provenance : card.flag.text}`);
+  console.log(`  ${card.method}`);
   if (date === tomorrowKey()) console.log(`  ${card.carbonNote}`);
 
   // The household the page opens on, priced the way the report prices it, so
@@ -151,24 +153,17 @@ async function main() {
     terms,
     day: { startUtc: day.startUtc, prices: day.prices },
     compass: classes,
-    compassAt: classes === null ? null : Date.now(),
-    recommended: tariff === null,
     clock,
   });
 
   console.log(`\n  ${tariffName(option)}${tariff === null ? ' (najtańsza w raporcie roku)' : ''}`);
-  console.log(`  ${priced.note}`);
+  console.log(`  krzywa: ${priced.basis}`);
   console.log(`  cena ${priced.min.toFixed(2)} .. ${priced.max.toFixed(2)} PLN/MWh${priced.flat ? ' — jedna cena w całej dobie' : ''}`);
   if (classes !== null && option.zoneSource === 'compass') {
     const counts = classCounts({ values: classes });
     console.log(`  kompas ${counts.map((entry) => `${entry.id} ${(entry.share * 100).toFixed(0)}%`).join(' ')}`);
-    const windows = classWindows(priced.zones).filter((run) => run.zone === 'S3' || run.zone === 'S4');
-    if (windows.length > 0) {
-      console.log(
-        `  droga sieć ${windows.map((run) => `${run.zone} ${clock.label(run.first)}–${clock.label(run.last + 1)}`).join(', ')}`,
-      );
-    }
   }
+  if (priced.window !== null) console.log(`  ${priced.window.text}`);
 
   // The plan as the card builds it: the household's usual times against the
   // search, on the forecast background of this day and under its own fuse.

@@ -279,9 +279,13 @@ test('the live day names the published curve and the forecast beside it', () => 
   const copy = describeDay({ kind: 'live', date: '2026-12-15', now });
 
   assert.equal(copy.heading, 'Plan na jutro');
-  assert.match(copy.source, /Cena rynkowa: krzywa PSE \(rynek dnia następnego\) opublikowana na wtorek 15 grudnia 2026/);
-  assert.match(copy.source, new RegExp(`pobrana dziś o ${localClock(now)}`));
-  assert.match(copy.source, /Zużycie domu: prognoza modelu/);
+  // The caption is one line, so it carries the curve and its fetch instant; the
+  // date is in the heading when it is tomorrow, and in the caption when it is not.
+  assert.equal(copy.provenance, `krzywa PSE, pobrana dziś o ${localClock(now)}`);
+  assert.equal(copy.flag, null);
+  assert.match(copy.method, /krzywa PSE z rynku dnia następnego, opublikowana na wtorek 15 grudnia 2026/);
+  assert.match(copy.method, new RegExp(`pobrana dziś o ${localClock(now)}`));
+  assert.match(copy.method, /Zużycie domu to prognoza modelu/);
   // Tomorrow has no measured mix, and the slider says why instead of drawing one.
   assert.match(copy.carbonNote, /emisji/);
   assert.match(copy.carbonNote, /wyłącznie w złotych/);
@@ -291,29 +295,43 @@ test('a live day that is not tomorrow is named by its date', () => {
   const now = utcFromLocal('2026-12-14', '17:12');
   const copy = describeDay({ kind: 'live', date: '2026-12-13', now });
   assert.equal(copy.heading, 'Plan na niedzielę 13 grudnia 2026');
-  assert.match(copy.source, /opublikowana na niedzielę 13 grudnia 2026/);
+  assert.equal(copy.provenance, `krzywa PSE na 13 grudnia, pobrana dziś o ${localClock(now)}`);
+  assert.match(copy.method, /opublikowana na niedzielę 13 grudnia 2026/);
 });
 
 test('the sample day says why it is there and what both of its curves are', () => {
   const now = utcFromLocal('2026-12-14', '17:12');
   const reasons = ['pending', 'unpublished', 'unreachable', 'invalid', 'chosen'];
-  const sources = new Set();
+  const flags = new Set();
 
   for (const reason of reasons) {
     const copy = describeDay({ kind: 'sample', date: '2026-12-13', now, reason });
     assert.equal(copy.heading, 'Plan na dzień');
     assert.equal(copy.carbonNote, null);
-    assert.match(copy.source, /Cena rynkowa: krzywa PSE \(rynek dnia następnego\) na niedzielę 13 grudnia 2026/);
-    assert.match(copy.source, /Zużycie domu: prognoza modelu/);
-    assert.match(copy.source, /Emisja: rzeczywisty miks wytwórczy/);
-    assert.match(copy.source, /energy-charts\.info/);
-    assert.match(copy.source, /CC BY 4\.0/);
-    sources.add(copy.source);
+    assert.equal(copy.provenance, 'krzywa PSE na 13 grudnia · emisja z tego dnia');
+    assert.match(copy.method, /krzywa PSE z rynku dnia następnego na niedzielę 13 grudnia 2026/);
+    assert.match(copy.method, /Zużycie domu to prognoza modelu/);
+    assert.match(copy.method, /Emisja to rzeczywisty miks wytwórczy/);
+    assert.match(copy.method, /energy-charts\.info/);
+    assert.match(copy.method, /CC BY 4\.0/);
+
+    // The flag is the reason alone, and it is the sentence the reader sees
+    // first; the method repeats it for the terminal.
+    assert.equal(copy.flag.text, copy.method.slice(0, copy.flag.text.length));
+    flags.add(copy.flag.text);
   }
 
   // Every reason is its own sentence: a reader who sees "PSE jeszcze nie
   // opublikowało" must not be reading the sentence about a missing network.
-  assert.equal(sources.size, reasons.length);
+  assert.equal(flags.size, reasons.length);
   assert.throws(() => describeDay({ kind: 'sample', date: '2026-12-13', now }), /needs a reason/);
   assert.throws(() => describeDay({ kind: 'sample', date: '2026-12-13', now, reason: 'offline' }), /needs a reason/);
+});
+
+test('only a failure colours the day card, because a day picked by hand is not one', () => {
+  const now = utcFromLocal('2026-12-14', '17:12');
+  for (const reason of ['pending', 'unpublished', 'unreachable', 'invalid']) {
+    assert.equal(describeDay({ kind: 'sample', date: '2026-12-13', now, reason }).flag.tone, 'warn');
+  }
+  assert.equal(describeDay({ kind: 'sample', date: '2026-12-13', now, reason: 'chosen' }).flag.tone, 'calm');
 });

@@ -138,6 +138,81 @@ main {
   color: var(--muted);
 }
 
+/* ---------------------------------------------------------------- day header */
+
+/* The day card opens on the same three facts as the report, in the same order:
+   the tariff the plan is on, the window where that tariff charges more today,
+   and one line of provenance. It used to open with two paragraphs — eight lines
+   of small print on a phone — with the only fact a household can act on in the
+   third sentence. */
+
+.day-flag {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.1);
+  font-size: 0.84rem;
+  color: var(--amber-soft);
+}
+
+/* A day the reader picked by hand is not a failure, and must not read like one. */
+.day-flag[data-tone='calm'] {
+  border-color: rgba(36, 48, 82, 0.9);
+  background: rgba(11, 16, 32, 0.5);
+  color: var(--muted);
+}
+
+.day-tariff {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+}
+
+/* `hidden` has to beat the display above, or the label would sit over nothing. */
+.day-tariff[hidden] {
+  display: none;
+}
+
+.day-tariff-label {
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.day-tariff strong {
+  font-size: 1.06rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.day-window {
+  margin: 10px 0 0;
+  padding: 7px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(36, 48, 82, 0.9);
+  background: rgba(11, 16, 32, 0.55);
+  font-size: 0.92rem;
+  color: var(--muted);
+}
+
+.day-window[data-tone='warn'] {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.08);
+  color: var(--amber-soft);
+}
+
+.day-window[data-tone='calm'] {
+  border-color: rgba(52, 211, 153, 0.35);
+  background: rgba(52, 211, 153, 0.07);
+  color: var(--green);
+}
+
+.day-source {
+  margin: 10px 0 14px;
+}
+
 .chart svg {
   width: 100%;
   height: auto;
@@ -1064,10 +1139,6 @@ table.tariffs tr.row-current {
   font-size: 0.7rem;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-}
-
-#day-source {
-  margin-top: -6px;
 }
 
 @media (max-width: 640px) {

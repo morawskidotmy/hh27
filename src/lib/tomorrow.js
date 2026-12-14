@@ -290,8 +290,18 @@ export function shortDate(dateKey) {
 }
 
 /**
- * The card's heading and the line under it: what the price curve is, what the
- * household's side is, and — when the card shows the bundled day — why.
+ * The day card's opening, split into the pieces the page draws and the
+ * sentences the terminal prints.
+ *
+ * The card used to open with two paragraphs of small print — what the curve is,
+ * when it was fetched, what the household side is, and, in the third sentence,
+ * the one fact a reader can act on. `flag` is that paragraph only when it is
+ * news: a card that is not on tomorrow's curve has to say so before its figures
+ * read as tomorrow's, and a card that is says nothing. `provenance` is the
+ * caption that survives every day: which curve, and when it was fetched. The
+ * page adds what the curve is made of and the household's forecast beside it,
+ * because those come from the tariff and from this card's own forecast.
+ * `method` is the same facts in full sentences, for `npm run tomorrow`.
  *
  * `carbonNote` is the sentence for the slider block, and it is null when the day
  * has an emission curve: then the slider's own sentence describes the trade-off
@@ -302,18 +312,27 @@ export function shortDate(dateKey) {
  * @param {string} input.date       the day on the card
  * @param {number} input.now        when the page asked, epoch milliseconds
  * @param {SampleReason|null} [input.reason] why the card is not on tomorrow
- * @returns {{heading: string, source: string, carbonNote: string|null}}
+ * @returns {{
+ *   heading: string,
+ *   flag: {text: string, tone: 'warn'|'calm'}|null,
+ *   provenance: string,
+ *   method: string,
+ *   carbonNote: string|null,
+ * }}
  */
 export function describeDay({ kind, date, now, reason = null }) {
   const label = dateLabel(date);
 
   if (kind === 'live') {
     const tomorrow = date === tomorrowKey(now);
+    const fetched = localClock(now);
     return {
       heading: tomorrow ? 'Plan na jutro' : `Plan na ${label}`,
-      source:
-        `Cena rynkowa: krzywa PSE (rynek dnia następnego) opublikowana na ${label}, pobrana dziś o ${localClock(now)}. ` +
-        'Zużycie domu: prognoza modelu na ten dzień.',
+      flag: null,
+      provenance: `krzywa PSE${tomorrow ? '' : ` na ${shortDate(date)}`}, pobrana dziś o ${fetched}`,
+      method:
+        `Cena rynkowa to krzywa PSE z rynku dnia następnego, opublikowana na ${label} i pobrana dziś o ${fetched}. ` +
+        'Zużycie domu to prognoza modelu na ten dzień.',
       carbonNote:
         'Suwak złoty/CO₂ potrzebuje emisji, a tej karta nie ma: PSE publikuje cenę dzień wcześniej, ' +
         'a miks wytwórczy dopiero po dobie. Plan poniżej liczy się więc wyłącznie w złotych.',
@@ -326,9 +345,13 @@ export function describeDay({ kind, date, now, reason = null }) {
 
   return {
     heading: 'Plan na dzień',
-    source:
-      `${SAMPLE_REASON[reason]} Cena rynkowa: krzywa PSE (rynek dnia następnego) na ${label}. ` +
-      'Zużycie domu: prognoza modelu na ten dzień. Emisja: rzeczywisty miks wytwórczy z tego dnia, ' +
+    // A day the reader switched to by hand is a choice, not a failure, so it
+    // keeps the neutral tone the failure sentences do not get.
+    flag: { text: SAMPLE_REASON[reason], tone: reason === 'chosen' ? 'calm' : 'warn' },
+    provenance: `krzywa PSE na ${shortDate(date)} · emisja z tego dnia`,
+    method:
+      `${SAMPLE_REASON[reason]} Cena rynkowa to krzywa PSE z rynku dnia następnego na ${label}. ` +
+      'Zużycie domu to prognoza modelu na ten dzień. Emisja to rzeczywisty miks wytwórczy z tego dnia, ' +
       'energy-charts.info / Fraunhofer ISE, CC BY 4.0.',
     carbonNote: null,
   };

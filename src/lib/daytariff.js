@@ -27,7 +27,6 @@
  * falls back to the exchange price and says so rather than inventing a class.
  */
 
-import { COMPASS_CLASSES } from './compass.js';
 import { marginalPricesFor, tariffName, zonesFor } from './tariff.js';
 
 const SLOT_MINUTES = 15;
@@ -49,7 +48,10 @@ const FLAT_PLN_PER_MWH = 0.01;
  * @property {boolean} flat      one price all day, so nothing can be shifted for money
  * @property {boolean} onExchange  true when a compass tariff had no classes and the plan fell back
  * @property {string} label      what the curve is, for the chart's description
- * @property {string} note       the sentence the card prints under the day
+ * @property {string} name       the offer, as the tariff prints it
+ * @property {string} basis      what the curve is made of, for the card's caption
+ * @property {{text: string, tone: 'warn'|'calm'|'muted'}|null} window
+ *   the day's expensive network window, or why there is none
  */
 
 /**
@@ -139,83 +141,72 @@ function span(run, clock) {
 }
 
 /**
- * The card's sentence about the tariff it plans on: which offer it is, what the
- * curve is, and — for G14dynamic — where the day's classes put the network.
+ * The one line the card prints about the network on this day: where this tariff
+ * charges more than usual, or why it charges the same everywhere. The card used
+ * to bury this fact in the third sentence of a paragraph, and it is the only
+ * fact on the card a household can act on today.
+ *
+ * `tone` is the colour: `warn` for a window to avoid, `calm` for a day the
+ * compass leaves alone, `muted` for a tariff that has no window at all.
  *
  * @param {object} input
  * @param {import('./tariff.js').TariffOption} input.option
  * @param {{prices: number[], zones: string[], flat: boolean}} input.priced
- * @param {number[]|null} input.compass        the day's classes, null when there are none
- * @param {number|null} input.compassAt        when the classes were fetched, null for the bundled day
- * @param {boolean} [input.recommended]        whether the report marks this offer cheapest
- * @param {import('./dayclock.js').DayClock|null} [input.clock]
- * @returns {string}
+ * @param {number[]|null} input.compass
+ * @param {import('./dayclock.js').DayClock|null} input.clock
+ * @returns {{text: string, tone: 'warn'|'calm'|'muted'}|null}
  */
-function describeTariffDay({ option, priced, compass, compassAt, recommended = true, clock = null }) {
-  const name = tariffName(option);
-  const parts = [
-    recommended
-      ? `Plan liczy się pod taryfę ${name}, najtańszą dla tego domu w raporcie roku.`
-      : `Plan liczy się pod taryfę ${name}.`,
-  ];
+function describeWindow({ option, priced, compass, clock }) {
+  if (priced.flat) return { text: 'Jedna cena przez całą dobę — przesuwanie nic nie zmienia', tone: 'muted' };
+  // A zone tariff's own two or three rates are what its bill charges, and the
+  // stats below already name its cheapest hour, so there is no class to report.
+  if (option.zoneSource !== 'compass') return null;
+  if (compass === null) return { text: 'Bez kompasu PSE plan liczy się pod samą ceną giełdową', tone: 'muted' };
 
-  if (priced.flat) {
-    parts.push('W tej dobie ta taryfa ma jedną cenę, więc przesuwanie cykli niczego nie zmienia.');
-    return parts.join(' ');
+  const rates = option.distributionPlnPerKwh;
+  const windows = classWindows(priced.zones).filter((run) => run.zone === 'S3' || run.zone === 'S4');
+  if (windows.length === 0) {
+    return { text: `Cała doba w klasie S2: sieć ${rate(rates.S2)}\u00a0zł/kWh`, tone: 'calm' };
   }
 
-  if (option.zoneSource === 'compass' && compass === null) {
-    parts.push(
-      `Kompasu PSE na tę dobę nie ma, więc sieci ${option.networkGroup} nie da się wycenić: ` +
-        'plan liczy się pod samą cenę giełdową, bez sieci i opłat.',
-    );
-    return parts.join(' ');
-  }
-
-  if (option.zoneSource === 'compass') {
-    const source = compassAt === null ? 'z kompasu PSE w pakiecie' : 'z kompasu PSE pobranego razem z ceną';
-    parts.push(
-      `Krzywa to cena giełdowa plus sieć klasy ${source} i opłaty zmienne, więc plan widzi to, co zapłacisz w każdej godzinie.`,
-    );
-
-    const rates = option.distributionPlnPerKwh;
-    const windows = classWindows(priced.zones).filter((run) => run.zone === 'S3' || run.zone === 'S4');
-    if (windows.length === 0) {
-      parts.push(`W tej dobie kompas nie wskazuje godzin do oszczędzania: cała doba jest w klasie S2 (${rate(rates.S2)} zł/kWh).`);
-    } else {
-      const worst = windows.reduce((a, b) => (b.last - b.first > a.last - a.first ? b : a));
-      const label = COMPASS_CLASSES.find((entry) => entry.id === worst.zone).label;
-      const normal = worst.zone === 'S4' ? rates.S3 : rates.S2;
-      parts.push(
-        `W tej dobie kompas wskazuje ${label} (${worst.zone}) ${span(worst, clock)}, gdzie sieć kosztuje ` +
-          `${rate(rates[worst.zone])} zł/kWh zamiast ${rate(normal)}.`,
-      );
-    }
-    return parts.join(' ');
-  }
-
-  parts.push(
-    'Krzywa to cena tej taryfy — energia ze strefy, sieć i opłaty zmienne — a nie cena giełdowa, ' +
-      'więc plan widzi to, co zapłacisz w każdej godzinie.',
-  );
-  return parts.join(' ');
+  const worst = windows.reduce((a, b) => (b.last - b.first > a.last - a.first ? b : a));
+  const normal = worst.zone === 'S4' ? rates.S3 : rates.S2;
+  return {
+    text: `Sieć droższa ${span(worst, clock)}: ${rate(rates[worst.zone])}\u00a0zł/kWh (${worst.zone}) zamiast ${rate(normal)}`,
+    tone: 'warn',
+  };
 }
 
 /**
- * Everything the day card needs to plan on a tariff: the series, its zones, and
- * the sentence that says which offer it is.
+ * What the curve the card draws is made of, in the reader's terms: the energy
+ * price of the hour, the network charge of the same hour, and the levies.
+ *
+ * @param {object} input
+ * @param {import('./tariff.js').TariffOption} input.option
+ * @param {boolean} input.flat
+ * @param {boolean} input.onExchange
+ * @returns {string}
+ */
+function basisFor({ option, flat, onExchange }) {
+  if (onExchange) return 'tylko cena giełdowa, bez sieci';
+  if (flat) return 'jedna cena z siecią i opłatami';
+  if (option.indexEnergy !== undefined) return 'cena giełdowa + sieć i opłaty';
+  return 'ceny stref taryfy + sieć i opłaty';
+}
+
+/**
+ * Everything the day card needs to plan on a tariff: the series, its zones, the
+ * offer it is, and the one line that says where its network charges more today.
  *
  * @param {object} input
  * @param {import('./tariff.js').TariffOption} input.option
  * @param {import('./tariff.js').TariffTerms} input.terms
  * @param {{startUtc: number, prices: number[]}} input.day
  * @param {number[]|null} [input.compass]
- * @param {number|null} [input.compassAt]
- * @param {boolean} [input.recommended] true when this is the offer the report marks cheapest
  * @param {import('./dayclock.js').DayClock|null} [input.clock]
  * @returns {DayTariff}
  */
-export function dayTariffFor({ option, terms, day, compass = null, compassAt = null, recommended = true, clock = null }) {
+export function dayTariffFor({ option, terms, day, compass = null, clock = null }) {
   // Without the classes a compass tariff has no network charge at all, so the
   // honest fallback is the exchange price the old card used — not a guessed
   // class, and not an exception the page would have to translate.
@@ -228,6 +219,8 @@ export function dayTariffFor({ option, terms, day, compass = null, compassAt = n
     ...priced,
     onExchange,
     label: onExchange ? 'Cena giełdowa' : `Cena na ${tariffName(option)}`,
-    note: describeTariffDay({ option, priced, compass, compassAt, recommended, clock }),
+    name: tariffName(option),
+    basis: basisFor({ option, flat: priced.flat, onExchange }),
+    window: describeWindow({ option, priced, compass, clock }),
   };
 }

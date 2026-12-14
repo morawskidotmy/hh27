@@ -156,7 +156,6 @@ async function boot() {
     // The day's own Energetyczny Kompas, so the offline sample day prices the
     // compass tariff the report recommends without a request.
     compass: day.compass,
-    compassAt: null,
   };
   state.day = state.sample;
   state.clock = dayClock(state.sample.startUtc, state.sample.prices.length);
@@ -783,14 +782,15 @@ function dayPrices() {
           flat: false,
           onExchange: true,
           label: 'Cena giełdowa',
-          note: '',
+          name: '',
+          basis: 'tylko cena giełdowa, bez sieci',
+          window: null,
         }
       : dayTariffFor({
           option: audit.best.option,
           terms: state.terms,
           day,
           compass: day.compass ?? null,
-          compassAt: day.compassAt ?? null,
           clock: state.clock,
         });
 
@@ -799,9 +799,15 @@ function dayPrices() {
 }
 
 /**
- * The day card's heading, provenance, tariff line and price stats. The answers
- * move the recommended tariff, so `update` re-renders this without touching the
- * slider or the appliance chips the reader may be holding.
+ * The day card's heading, its tariff, the day's expensive window and the caption
+ * under them. The answers move the recommended tariff, so `update` re-renders
+ * this without touching the slider or the appliance chips the reader may be
+ * holding.
+ *
+ * The card used to open with two paragraphs of small print — eight lines on a
+ * phone, with the one fact a household can act on in the third sentence. It now
+ * opens the way the report card does: a label, the tariff, the window in amber,
+ * and one line saying where the numbers come from.
  */
 function renderDayHeader() {
   const copy = dayCopy();
@@ -811,8 +817,30 @@ function renderDayHeader() {
   state.stats = priceStats(priced.prices);
 
   el('day-title').textContent = copy.heading;
-  el('day-source').textContent = copy.source;
-  el('day-tariff').textContent = priced.note;
+
+  // A card that is not on tomorrow's curve says so before its figures, and it is
+  // the only sentence on the card that reads as a warning.
+  const flag = /** @type {HTMLElement} */ (el('day-flag'));
+  flag.hidden = copy.flag === null;
+  flag.textContent = copy.flag === null ? '' : copy.flag.text;
+  flag.dataset.tone = copy.flag === null ? '' : copy.flag.tone;
+
+  el('day-tariff-name').textContent = priced.name;
+  // Before the first report there is no recommended tariff yet, and a label
+  // naming the exchange as one would be wrong.
+  /** @type {HTMLElement} */ (el('day-tariff')).hidden = priced.name === '';
+
+  const window = /** @type {HTMLElement} */ (el('day-window'));
+  window.hidden = priced.window === null;
+  window.textContent = priced.window === null ? '' : priced.window.text;
+  window.dataset.tone = priced.window === null ? '' : priced.window.tone;
+
+  // What the curve is made of sits beside where it came from, because the stats
+  // below print one all-in price and the window above prints the network alone.
+  // The household's side is a forecast on every day this card can show, and it is
+  // the one assumption that changes what the numbers mean.
+  el('day-source').textContent = `${copy.provenance} · ${priced.basis} · dom: prognoza`;
+
   el('stats').innerHTML = renderDayStats();
   if (state.day.carbon !== null) setCarbonGoal();
 }
@@ -831,7 +859,7 @@ function renderDay() {
  * kept, because it is fitted for one date: the fuse on a December Tuesday is not
  * the fuse on a December Sunday.
  *
- * @param {{kind: 'live'|'sample', date: string, startUtc: number, prices: number[], carbon: number[]|null, compass: number[]|null, compassAt: number|null}} day
+ * @param {{kind: 'live'|'sample', date: string, startUtc: number, prices: number[], carbon: number[]|null, compass: number[]|null}} day
  */
 function showDay(day) {
   state.day = day;
@@ -869,11 +897,9 @@ async function refreshTomorrow() {
 
     const day = readPublishedDay(await priceResponse.json(), date);
     let compass = null;
-    let compassAt = null;
     if (compassResponse !== null && compassResponse.ok) {
       try {
         compass = readPublishedCompass(await compassResponse.json(), date).classes;
-        compassAt = Date.now();
       } catch {
         compass = null;
       }
@@ -881,7 +907,7 @@ async function refreshTomorrow() {
 
     // A clock-change day is 92 or 100 quarter-hours, and the card's clock comes
     // from the day's own start instant, so it needs no special case here.
-    state.live = { kind: 'live', date, startUtc: day.startUtc, prices: day.prices, carbon: null, compass, compassAt };
+    state.live = { kind: 'live', date, startUtc: day.startUtc, prices: day.prices, carbon: null, compass };
     state.liveState = 'live';
     if (state.dayChoice === 'auto') showDay(state.live);
   } catch (error) {
