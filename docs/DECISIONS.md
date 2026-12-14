@@ -1328,3 +1328,43 @@ the compass window is the one that changes every day and cannot be learned once.
 165), because the offer's name is set large and the window is a block; the gain there is
 scannability, not height. The window line states the normal rate without its unit (`zamiast
 0,0893`), which reads as a comparison rather than a second price.
+
+## 2026-12-14 — The demo runs on the house without panels, and checks itself
+
+**Decision.** The five-minute demo asks the questions for four people in a house with a heat
+pump for heating and hot water, an induction hob, a washing machine, a dishwasher and an electric
+car — **no panels**. `docs/DEMO.md` is the script: one section per beat of `CONCEPT.md` §4, with
+what is on screen, what to click, the figure the beat shows and the sentence to say. `npm run demo`
+performs the same beats in a headless browser, reads all 41 figures from the page and fails if one
+has moved; `test/demo.test.js` requires every one of them to appear in the script, and runs the walk
+itself when a browser is installed.
+
+**Why.** The concept's 1:15 beat promises "a number large enough to be worth a phone call". With
+6 kWp that household's switch is **105,02 zł** (G12, 7 635,27 zł → 7 530,25 zł), because the roof
+already covers the day; without panels it is **473,26 zł** (G14dynamic, 10 149,07 zł → 9 675,81 zł),
+and the year plan is worth **949,95 zł**, 91% of the 1 048,76 zł the dynamic contract adds. The day
+card with the car is the strongest state the page has: **32,50 zł → 13,96 zł**, and the household's
+usual evening draws **11,03 kW** through an 11 kW connection, which the plan brings to 10,83 kW. The
+walk also found what the screenshots had missed: the day plan's table is 349 px wide by its own
+content, the card gives it 328 px at 390 and 258 at 320, so with the car selected the page scrolled
+sideways at every phone width (397 px at 390). The table now stacks below 440 px, which the same walk
+checks as a 390 px document width.
+
+**Rejected.** *Keeping the 6 kWp household* — 105 zł undercuts the beat the script exists to
+deliver, and the roof answer is worth keeping as a question ("with a roof the switch shrinks; the
+timing question stays"), so it lives in `DEMO.md` §If asked with its figures. *A demo on tomorrow's
+curve* — it has no emission curve, no slider, and no promise that the day is interesting; the bundled
+day is the only one with both curves, and blocking the network makes the rehearsal repeatable.
+*Hiding the CO₂ column on a phone* — it would fit, but the slider beat is about per-cycle grams and
+the column is where a reader sees them; the summary only carries the day's totals. *Shrinking the
+table's type until it fits* — 13 px still overflows at 320. *Letting the table scroll sideways inside
+its card* — the design pass removed exactly that. *A screenshot check* — a screenshot proves a
+figure was on screen once; the text assertions are exact, cheap, and fail with the expected and the
+found string.
+
+**Cost.** The demo no longer uses the exact household of §2 (which has a roof), and §4 now says so.
+Below 440 px the plan table's header row is clipped rather than removed: a screen reader still reads
+each figure under its column name (checked with the accessibility snapshot), but a sighted reader
+sees the units (`06:15–08:15`, `0,67 zł`, `0,64 kg`) without the words above them. The walk needs
+Playwright, which the product does not: `npm test` skips it with the reason and `npm run demo` is
+strict.

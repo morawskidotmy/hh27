@@ -9,7 +9,10 @@ Entry for **Hack Heroes 2026** (XI edition), theme *Power Up! Zaprogramuj energi
 **Live:** <https://morawskidotmy.github.io/hh27/> — the same files, served by GitHub Pages.
 
 The submission text, the rubric mapping and the checklist against the competition rules are in
-[`docs/SUBMISSION.md`](docs/SUBMISSION.md).
+[`docs/SUBMISSION.md`](docs/SUBMISSION.md). The five-minute demo is written down in
+[`docs/DEMO.md`](docs/DEMO.md) — the beats, the clicks, the figure each beat shows and the sentence
+to say — and `npm run demo` performs the same beats in a headless browser to check the numbers still
+hold.
 
 ## Why
 
@@ -31,7 +34,7 @@ npm run dev     # http://localhost:5173
 ## Test it
 
 ```bash
-npm test        # node --test, 259 tests, a few seconds
+npm test        # node --test, 261 tests, a few seconds
 npm run audit   # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
 npm run plan    # a year of cycles placed under a deadline and the household's fuse
@@ -39,9 +42,13 @@ npm run plan -- --building house --heating heatPump --hot-water heatPump --car e
 npm run forecast  # the forecast's windows, searched on the real load year, and its error
 npm run tomorrow  # the curve PSE published for tomorrow, read as the plan card reads it
 npm run audit -- --meter src/data/meter-sample.csv   # the same report off a meter export
+npm run demo    # rehearse the five-minute demo in a headless browser, figure by figure
 ```
 
-There are no runtime dependencies, so a clean clone runs without `npm install`.
+There are no runtime dependencies, so a clean clone runs without `npm install`. `npm run
+demo` is the one check that wants a browser: it performs the beats of
+[`docs/DEMO.md`](docs/DEMO.md) and fails if a figure has moved, and `npm test` skips it
+when Playwright is not installed.
 
 ## Refresh the data
 
@@ -286,10 +293,13 @@ scripts/fetch-day.mjs      rebuild the bundled day: PSE prices and its carbon in
 scripts/fetch-compass.mjs  rebuild the compass year: the settled class of every hour
 scripts/tomorrow.mjs       read tomorrow's published curve the way the plan card reads it
 scripts/make-meter-sample.mjs  rebuild the synthetic export the page offers to try
+scripts/demo.mjs           rehearse the five-minute demo in a headless browser
+scripts/lib/demo.mjs       the demo's beats, figures and browser walk
 scripts/verify-prices.mjs  check the bundled prices against the live API
 scripts/verify-load.mjs    check the bundled load against the live API
 test/                 node:test suites
 docs/CONCEPT.md       the product, the user, the demo
+docs/DEMO.md          the five-minute demo: beats, clicks, figures, sentences
 docs/DECISIONS.md     decisions already made, with reasons
 PLAN.md               the backlog
 docs/research/        competition rules, papers, data sources

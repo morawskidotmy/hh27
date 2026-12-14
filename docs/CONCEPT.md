@@ -83,13 +83,19 @@ Five screens, one page, no account.
 | Time | What happens |
 | --- | --- |
 | 0:00 | The problem in one chart: today's Polish price curve, 424 to 2 079 zł/MWh, and the sentence that 4 800 households out of 15 million act on it. |
-| 0:30 | Eight questions about a family of four with a heat pump, 6 kWp and a car. Three seconds. |
+| 0:30 | Eight questions about a family of four in a house with a heat pump, an electric car and no panels. Three seconds. |
 | 1:15 | The year report: the current bill, five alternatives, the gap. One tariff wins by a number large enough to be worth a phone call to the seller. |
 | 2:15 | Tomorrow's plan on the tariff the report recommends, priced on the real published curve and tomorrow's compass: the wash where that tariff is cheapest, the car overnight, the total before and after. |
 | 3:00 | The slider moves toward CO₂: the plan changes, the cost rises a little, the carbon falls a lot. The trade-off is visible, not asserted. |
 | 3:40 | "Dlaczego": the price at 19:00 against the price at 06:00, and what the fuse allows. |
 | 4:15 | The scale view: this many households, this many megawatts off the evening peak. |
 | 4:30 | How it is built: two real Polish datasets, a model fitted offline, an optimiser, no keys, no server, works offline. |
+
+The script, with the figure each beat shows on the bundled data, is `docs/DEMO.md`;
+`npm run demo` performs the same beats in a headless browser and fails if a figure
+has moved. The demo household has no panels on purpose: with 6 kWp the tariff
+switch is 105 zł instead of 473, because the roof already covers the day, and the
+plan is where the money is. The script keeps that answer for the questions.
 
 ## 5. Why it can win
 

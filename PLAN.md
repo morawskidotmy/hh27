@@ -3,11 +3,12 @@
 The backlog the loop executes, in order. One item per iteration unless an item is trivial.
 Every item ends with something checkable — a command, a number, or a rendered screen.
 
-**Next three:** the five-minute demo recorded against the script in `CONCEPT.md`, with the numbers
-the page now shows · register the team by 28 December and fill the submission form from
-`docs/SUBMISSION.md` · the day card, the last wall of prose on the page: two grey paragraphs above
-its stat strip where a label and a caption could carry the same three facts (the curve, the tariff,
-the compass window).
+**Next three:** record the five-minute demo against `docs/DEMO.md`, which `npm run demo` has just
+checked figure by figure (human work: the script, the clicks and every number are ready) · register
+the team by 28 December and fill the submission form from `docs/SUBMISSION.md` (human) · give a
+metered household its own background for the year plan's fuse, measured from the meter's quiet hours
+instead of the model's — the open question that still costs a metered household accuracy, and it
+needs a decision about what "quiet" means.
 
 ## Where the project is
 
@@ -37,13 +38,15 @@ window and the chart's grid from the day's own start instant. Every tariff in th
 solved on its own marginal price — the seller's energy price, the operator's network charge of the
 same zone and the levies — so a row says what the best plan on that offer is worth: G12w's own plan
 is **156,65 zł** against the 57,08 the exchange-priced plan was worth, because the exchange is
-cheapest at noon on many days and G12w charges a workday noon at its peak rate. 259 tests pass with
+cheapest at noon on many days and G12w charges a workday noon at its peak rate. 261 tests pass with
 no install step,
-in a few seconds. The page is live at <https://morawskidotmy.github.io/hh27/>.
+in a few seconds (the demo's browser walk skips where there is no browser). The page is live at
+<https://morawskidotmy.github.io/hh27/>.
 
 ```bash
-npm test              # 259 tests, node --test
+npm test              # 261 tests, node --test
 npm run dev           # http://localhost:5173
+npm run demo          # rehearse the five-minute demo in a headless browser, figure by figure
 npm run audit         # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
 npm run audit -- --meter src/data/meter-sample.csv   # the same report off a meter export
@@ -309,11 +312,19 @@ they part.
 - [x] Scale view — `src/lib/scale.js` multiplies the household's own year plan by 1 000, 10 000 or 100 000 and subtracts it from the bundled PSE load year, slot for slot. A hundred thousand flats of four take **203 MW** off the grid at 20:00, when the wash and the dishwasher overlap, against the **20 221 MW** the country draws at that time of day on average — **1,0%** — and move **34,4 GWh** out of the 17:00–21:00 window in the year, 344 kWh each; the heat-pump house with a car takes **923 MW**, **4,6%**, because 7,2 kW of charger leaves the evening. The card also reports what the number is not: the record evening of 2025 peaked at **17:00** (25 211 MW), before these households draw anything, so subtracting their load there would be subtracting zero; the annual mean evening profile peaks at **19:30**, which is where the wash is. `test/scale.test.js` derives the arithmetic on a hand-built day (a thousand households moving 1 kW is 1 MW and 1 MWh), pins the bundled numbers, and checks that the relief scales exactly with the count and that nothing appears from nowhere
 - [x] Deploy to GitHub Pages at a public address and put the link in the README — <https://morawskidotmy.github.io/hh27/>, served from `main` at the repository root with no build step, all eight files the page fetches answer 200 from the live host, and the address is in `README.md`
 - [x] The fairness panel as five lines, not six boxes — `fairnessCopy` in `src/lib/audit.js` gives one row per tariff: the name, `1 z 8 płaci więcej` or `8 z 8 płaci mniej`, and the dearest household it hurts (`5 osób, mieszkanie, gotowanie gazowe +15,40 zł`), labelled `Więcej płaci:` only when several are hurt, because there the count has already said how many. It was six boxes of prose — a name, a sentence and up to three households with their answers — **730 px** on a phone in the default state and **875 px** when the household is already on G12w; it is now **425** and **508** at 390 px and **360** and **382** at 1100 (from 493 and 621), with the counts on one right edge so the rows compare down a column. The panel stays visible rather than folding behind a `<details>`: it is the differentiator a juror looks for. The rows are a `<ul>`, so the accessibility tree reads five `listitem`s at both widths; switching the operator re-prices the panel on that operator's offers (PGE: `G12 Elastyczna 4 z 8 płaci więcej`, worst `+67,40 zł`), switching the current tariff re-bases it, and changing the household leaves it alone, all checked in a headless browser at 320, 390 and 1100 px with no console errors and no sideways scroll. `test/audit.test.js` pins all five rows' copy to the grosz and the `bez zmian` suffix, and `npm test` is 257 tests
-- [ ] The five-minute demo, written down before anyone has to perform it — `docs/DEMO.md` with one
-  section per beat of `CONCEPT.md` §4: what is on screen, what to click, the figure each beat shows
-  on the bundled data (the demo must not depend on tomorrow's curve being interesting), and the one
-  sentence to say. A headless-browser walk of the same beats, asserting each figure, would make the
-  script check itself; the recording is human work.
+- [x] The five-minute demo, written down before anyone has to perform it — `docs/DEMO.md` runs the
+  seven beats of `CONCEPT.md` §4 on the bundled day, with the clicks, the Polish sentence to say and
+  the figure each beat shows, for a house with a heat pump, a car and no panels: **473,26 zł** a year
+  on G14dynamic, the day **32,50 zł → 13,96 zł**, the fuse **11,03 → 10,83 kW**, the slider **+0,14 zł
+  for 0,79 kg**, the scale **923 MW**. `scripts/lib/demo.mjs` performs the same beats in a headless
+  browser and reads **41 figures**; `npm run demo` prints them and fails if one moved, and
+  `test/demo.test.js` keeps the script and the walk in step and runs the walk when a browser is
+  installed. The walk found the day plan's table overflowing at every phone width once the car was
+  selected (**397 px at 390**): its four columns need 349 px and the card gives it 328, so below
+  440 px a row now stacks — name, then hours, cost and CO₂ — and the document measures **320, 360 and
+  390 of the same**. Checked in the browser at 320, 390, 440, 500, 640 and 1100 px, with the table's
+  accessibility tree read at 390; `npm test` 261 tests, one skipped where no browser exists. The
+  recording is human work, and the script is what it follows.
 - [x] The submission text, committed before anyone has to write it in a hurry — `docs/SUBMISSION.md` holds what each field of the form takes: the public repository (AGPL-3.0), the app address, a 300-character description, a 1 500-character one, the ten-minute install note ("there is none: the address is the app"), the theme and the two inspiration areas it sits in, a five-line path for a juror, the rubric table with the numbers this repository pins, and the checklist from rules §7 with the evidence for each line. Two requirements had never been checked: the rules ask for the latest stable **Firefox or Chrome**, and only Chromium had ever been run. Firefox 162 at 390 px now renders the report, the tariff table, the fairness panel, tomorrow's plan, the `why` rows, the scale view and the SVG chart with no console errors and 390 of 390 px wide; the live address serves the same `src/lib/audit.js` as `main` (identical SHA-256), and the repository is public with no secret in the tree. What is left is human: register the team by 28 December (the theme page says 28 December, the rules still carry 9 November 2025 — confirm by email) and paste the text into the form before 31 January 2027
 - [ ] Fill in the submission form from `docs/SUBMISSION.md`: repository link, description, app link, and the ten-minute install note
 - [ ] Read the rules once more for anything the submission is missing
