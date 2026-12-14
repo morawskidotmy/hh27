@@ -13,6 +13,7 @@
     "test": "node --test",
     "fetch:prices": "node scripts/fetch-prices.mjs",
     "fetch:load": "node scripts/fetch-load.mjs",
+    "fetch:carbon": "node scripts/fetch-carbon.mjs",
     "verify:data": "node scripts/verify-prices.mjs && node scripts/verify-load.mjs",
     "verify:prices": "node scripts/verify-prices.mjs",
     "verify:load": "node scripts/verify-load.mjs"
