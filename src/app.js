@@ -4,6 +4,7 @@ import { kwh, money, num, zlPerMwh } from './lib/format.js';
 import { DEFAULT_ANSWERS, QUESTIONS, profileYear } from './lib/profile.js';
 import { priceStats, slotLabel } from './lib/prices.js';
 import { APPLIANCES, planDay, planFixed } from './lib/schedule.js';
+import { parsePriceCsv } from './lib/series.js';
 import { localDateKey } from './lib/warsaw.js';
 
 /**
@@ -30,6 +31,7 @@ const applianceColor = (id) => APPLIANCE_COLORS[id] ?? '#34d399';
 const state = {
   data: null,
   carbon: null,
+  priceYear: null,
   timeline: profileYear(),
   answers: { ...DEFAULT_ANSWERS, appliances: [...DEFAULT_ANSWERS.appliances] },
   operatorId: 'tauron',
@@ -49,14 +51,16 @@ let fairnessTimer = null;
 const el = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
 async function boot() {
-  const [tariffs, carbonText, day] = await Promise.all([
+  const [tariffs, carbonText, pricesText, day] = await Promise.all([
     fetch('./src/data/tariffs.json').then((response) => response.json()),
     fetch('./src/data/carbon-2025.csv').then((response) => response.text()),
+    fetch('./src/data/prices-2025.csv').then((response) => response.text()),
     fetch('./src/data/day-2026-12-13.json').then((response) => response.json()),
   ]);
 
   state.data = tariffs;
   state.carbon = parseCarbonCsv(carbonText);
+  state.priceYear = parsePriceCsv(pricesText);
   state.day = day;
   state.prices = day.prices;
   state.stats = priceStats(day.prices);
@@ -183,6 +187,7 @@ function update() {
     answers: state.answers,
     data: state.data,
     carbon: state.carbon,
+    priceYear: state.priceYear,
     operatorId: state.operatorId,
     currentGroup: state.currentGroup,
     phases: state.phases,
@@ -238,16 +243,22 @@ function renderReport(audit) {
           : '';
       const delta =
         row.delta === 0 ? '—' : row.delta < 0 ? `−${money(-row.delta)}` : `+${money(row.delta)}`;
-      const zones = Object.entries(row.bill.kwhByZone)
-        .sort((a, b) => b[1] - a[1])
-        .map(([zone, value]) => `${zone} ${Math.round((value / row.bill.kwh) * 100)}%`)
-        .join(' · ');
+      // A zone tariff shows where its kilowatt-hours landed. A dynamic contract
+      // has no zones to show on the energy side, so it shows the price it would
+      // have paid for them instead.
+      const detail =
+        row.option.indexEnergy === undefined
+          ? Object.entries(row.bill.kwhByZone)
+              .sort((a, b) => b[1] - a[1])
+              .map(([zone, value]) => `${zone} ${Math.round((value / row.bill.kwh) * 100)}%`)
+              .join(' · ')
+          : `indeks ${zlPerMwh((row.bill.indexCost / row.bill.kwh) * 1000)}`;
 
       return `<tr class="${row.isCurrent ? 'row-current' : ''}">
         <th scope="row">${tariffName(row.option)}${badge}</th>
         <td class="col-number">${money(row.bill.gross)}</td>
         <td class="col-number ${row.delta < 0 ? 'saving' : ''}">${delta}</td>
-        <td class="col-zones">${zones}</td>
+        <td class="col-zones">${detail}</td>
       </tr>`;
     })
     .join('');
@@ -272,6 +283,67 @@ function renderReport(audit) {
       <p>Wystarczająco dużo przesunięć zmienia sam sygnał, więc traktuj tę liczbę jako kierunek, nie jako rozliczenie.</p>
     `;
   }
+
+  renderDynamic(audit);
+}
+
+/**
+ * The dynamic contract, one tap below the table: what it would cost, and the
+ * three facts that decide whether the number is believable — the household's own
+ * average price against the year's, the resolution the contract settles at, and
+ * the network group whose zones we cannot replay.
+ *
+ * @param {ReturnType<typeof auditFor>} audit
+ */
+function renderDynamic(audit) {
+  const dynamic = audit.dynamic;
+  el('dynamic-details').hidden = dynamic === null;
+  if (dynamic === null) return;
+
+  const seller = Object.values(state.data.sellers).find((entry) => entry.operator === state.operatorId)?.dynamic;
+  const delta = dynamic.bill.gross - audit.current.bill.gross;
+  const sign = delta >= 0 ? '+' : '−';
+  const polish = (value, digits) => value.toFixed(digits).replace('.', ',');
+
+  el('dynamic-summary').textContent =
+    `Cena dynamiczna: ${sign}${money(Math.abs(delta))} w roku przy Twoich nawykach`;
+
+  const negativeShare = dynamic.bill.kwh > 0 ? (dynamic.kwhAtNegativePrice / dynamic.bill.kwh) * 100 : 0;
+  const resolution =
+    Math.abs(dynamic.resolutionDiff) < 0.005
+      ? '<p>Rozliczenie godzinowe i kwadransowe daje ten sam rachunek co do grosza, bo Twój profil jest godzinowy.</p>'
+      : `<p>Rozliczenie godzinowe zamiast kwadransowego zmienia ten rachunek o ${money(Math.abs(dynamic.resolutionDiff))}, bo Twój profil zmienia się w ciągu godziny.</p>`;
+
+  const classes = seller?.networkAlternative?.classesPlnPerKwh ?? null;
+  const published = seller?.publishedMarkupGrossPlnPerKwh ?? null;
+  const network = classes
+    ? `<p>Grupa sieciowa G14dynamic ma cztery stawki od ${polish(Math.min(...Object.values(classes)), 4)} do ${polish(
+        Math.max(...Object.values(classes)),
+        4,
+      )} zł/kWh netto, ale godziny jej stref publikuje PSE dzień wcześniej w Energetycznym kompasie. Tej historii nie mamy w pakiecie, więc sieci nie wyceniamy po strefach.</p>`
+    : '';
+
+  el('dynamic-body').innerHTML = `
+    <p>
+      Cena energii to notowanie <strong>${dynamic.indexLabel}</strong> plus dodatek sprzedawcy
+      <strong>${polish(dynamic.markupPlnPerKwh * 100, 2)} gr/kWh netto</strong>${
+        published === null ? '' : ` (z akcyzą i VAT-em cennik podaje go jako ${polish(published, 4)} zł/kWh brutto)`
+      }.
+      Opłaty sieciowe zostają na Twojej grupie — tu: ${dynamic.option.networkGroup}.
+    </p>
+    <p>
+      Twoje kilowatogodziny kupiłbyś na giełdzie średnio za <strong>${zlPerMwh(dynamic.averageIndexPlnPerMwh)}</strong>,
+      gdy cały rok 2025 kosztował średnio <strong>${zlPerMwh(dynamic.yearAveragePlnPerMwh)}</strong>. Ta różnica to Twój
+      profil, nie taryfa: zużywasz prąd wieczorem, a wtedy jest najdrożej — i właśnie ją ma odrobić przesuwanie.
+    </p>
+    <p>
+      ${num(Math.round(negativeShare * 10) / 10)}% Twoich kWh przypada na kwadranse z ujemną ceną giełdową; wtedy płacisz mniej niż dodatek
+      sprzedawcy. Cennik ma cenę minimalną na średnią miesiąca, a w 2025 nie wiąże ona w żadnym miesiącu.
+    </p>
+    ${resolution}
+    <p>Notowania to rok 2025 z PSE (RCE), nie TGE Fixing I: to ta sama giełda dnia następnego, ale inna publikowana seria, więc różnicy między nimi nie szacujemy.</p>
+    ${network}
+  `;
 }
 
 function refreshFairness() {
@@ -294,6 +366,7 @@ function refreshFairness() {
       currentGroup: state.currentGroup,
       phases: state.phases,
       timeline: state.timeline,
+      priceYear: state.priceYear,
     });
     state.fairnessKey = key;
     renderFairness();
@@ -313,7 +386,9 @@ function renderFairness() {
         ? 'Twoja taryfa, punkt odniesienia'
         : row.worse === 0
           ? `${row.better} z ${fairness.panelSize} płaci mniej, nikomu nie podnosi rachunku`
-          : `${row.better} z ${fairness.panelSize} płaci mniej`;
+          : row.better === 0
+            ? `${row.worse} z ${fairness.panelSize} płaci więcej`
+            : `${row.better} z ${fairness.panelSize} płaci mniej`;
 
       // A long list of households is a paragraph nobody reads; the three
       // dearest carry the point, and the count says the rest.

@@ -70,7 +70,12 @@
           </table>
           <p class="fineprint" id="elsewhere"></p>
 
-          <details class="co2" id="co2">
+          <details class="explain" id="dynamic-details" hidden>
+            <summary id="dynamic-summary">Umowa z ceną dynamiczną</summary>
+            <div id="dynamic-body"></div>
+          </details>
+
+          <details class="explain" id="co2">
             <summary id="co2-summary">CO₂ z sieci</summary>
             <div id="co2-body"></div>
           </details>
@@ -109,8 +114,8 @@
 
       <footer class="footer">
         <p>
-          Wersja rozwojowa. Raport liczy taryfy regulowane na roku 2025 z PSE; taryfa dynamiczna i
-          wspólny limit mocy są w planie.
+          Wersja rozwojowa. Raport liczy taryfy regulowane i umowę z ceną dynamiczną na roku
+          2025 z PSE; wspólny limit mocy, prognoza i widok skali są w planie.
         </p>
         <p class="sources">
           Dane: PSE — ceny dnia następnego (RCE) i zapotrzebowanie KSE,

@@ -539,7 +539,7 @@ table.tariffs tr.row-current {
   color: var(--amber-soft);
 }
 
-.co2 {
+.explain {
   margin-top: 18px;
   padding: 12px 14px;
   border-radius: 14px;
@@ -547,17 +547,17 @@ table.tariffs tr.row-current {
   background: rgba(11, 16, 32, 0.5);
 }
 
-.co2 summary {
+.explain summary {
   cursor: pointer;
   font-size: 0.92rem;
   color: #d5dcf5;
 }
 
-.co2 summary::marker {
+.explain summary::marker {
   color: var(--amber);
 }
 
-.co2 p {
+.explain p {
   margin: 10px 0 0;
   font-size: 0.82rem;
   color: var(--muted);
