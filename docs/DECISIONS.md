@@ -308,3 +308,98 @@ values are steps, which is invisible in a bill but visible in a chart. Two thing
 deliberately left out of the money: PV counts only the self-consumed part of production, so
 a prosumer's net-billing credit is missing, and the car charges in the evening, which is the
 "unchanged consumption" baseline the audit is built on rather than a good habit.
+
+## 2026-12-14 — The report is the first screen, and the answers sit beside it
+
+**Decision.** The page opens on a two-column layout at 980 px and wider: the eight questions on
+the left at a fixed 360 px, the year report on the right. Below 980 px the two stack, questions
+first. The report leads with one sentence that carries a złoty figure and the *przy
+niezmienionym zużyciu* label, then four figures, then the ranked tariffs.
+
+**Why.** The product's whole claim is a number, and a number below the fold is a number nobody
+reads. Stacked, the questionnaire pushed the headline to 946 px in a 900 px viewport; side by
+side it lands at 316 px and the label at 468 px, so both are on screen before anyone scrolls,
+and changing an answer moves a figure the person is already looking at. The same shape is what
+a calculator looks like, which is what this is.
+
+**Cost.** On a laptop the right column is about 620 px wide, so the zone-share column of the
+tariff table is the first thing to go when the window narrows. On a phone the form is still
+above the report, because there is nowhere else to put it; the report is one scroll away, and
+the demo on a phone starts with the two answers that matter (people, heat pump).
+
+## 2026-12-14 — One audit engine for the page and the terminal
+
+**Decision.** `src/lib/audit.js` holds the ranking, the headline sentence, the fairness panel and
+the CO₂ figure. The page calls it; `scripts/audit.mjs` calls it; `test/audit.test.js` calls it.
+The screen has no arithmetic of its own.
+
+**Why.** A number on a slide and a number on a page that disagree is the failure mode of every
+comparison tool, and this project quotes its figures in `PLAN.md`, in `DECISIONS.md` and in the
+pitch. One engine also means one place to test the assumption label: the sentence builder is the
+only thing that writes *przy niezmienionym zużyciu*, so the CLI and the page cannot word it
+differently.
+
+**Cost.** Polish copy for the report lives in `src/lib/audit.js` as well as in `src/app.js`,
+which splits the "one place per screen" rule across two files. Accepted because the sentence has
+to travel with the number it describes.
+
+## 2026-12-14 — The fairness view is a fixed panel of eight households
+
+**Decision.** `FAIRNESS_PANEL` names eight representative households — one to five persons, a
+flat and a house, district heat, a heat pump, resistance heating, a car, panels — and every
+candidate tariff is priced for each of them at unchanged consumption against the household's
+current tariff. The report says how many would pay less and names the ones that would pay more.
+
+**Why.** A tariff that is cheaper for the household on screen can be dearer for its neighbour,
+and a report that hides that is a comparison site. The panel makes the claim checkable and
+finite: eight rows a reader can reason about, no fitted model to trust. It also produces the
+honest version of the recommendation — on the 2026 TAURON table G12w is dearer for nobody in
+the panel, while G12 is dearer for the five-person flat that cooks on gas, which is the kind of
+statement a jury can verify from the same table.
+
+**Rejected.** *A single "average household"* — the average is exactly the shape no zone tariff
+rewards. *A fitted distribution of households* — no public Polish 15-minute load sample to fit
+on, and a distribution would turn a sentence into a confidence interval nobody reads.
+*Omitting the current tariff's own row* — it is the reference the other rows are measured
+against, and saying "your tariff, the comparison" costs one line.
+
+**Cost.** The panel is a model of households, not a survey, so the counts are indicative. The
+page says "panel ośmiu typowych gospodarstw" rather than "gospodarstwa w Polsce", and the panel
+lives in one exported constant so it can be widened when a real sample arrives.
+
+## 2026-12-14 — The local calendar is computed once per timeline
+
+**Decision.** `src/lib/calendar.js` turns a timeline into typed arrays of month, minute of day,
+weekday and a non-working-day flag, in one pass, cached by start, step and length. `zoneAt`
+keeps its single-instant signature and reads one entry; `zonesFor(option, timeline)` builds the
+zone of every slot once, and `billFor` takes that array as `settings.zones`.
+
+**Why.** The report prices one household under three tariffs and eight more households under
+those three: 30 bills, each doing 35 040 date conversions. With `Date` and string formatting a
+bill cost 186 ms and the fairness panel would have blocked the page for six seconds. The
+calendar is civil-day arithmetic plus the Europe/Warsaw offset, so a bill is now about 2 ms and
+one answer change recomputes the whole report in 37 ms in the browser.
+
+**Why the calendar is not a hidden cache inside `billFor`.** Two resolved options can share an
+`id` across datasets — the tests build a deliberately broken copy of a tariff — and a cache
+keyed by that id would serve the wrong zones. The zone array is an explicit argument, so a
+caller that wants the speed-up says so, and `test/audit.test.js` checks that billing with the
+shared array equals billing without it.
+
+**Cost.** One more module between `warsaw.js` and `tariff.js`, and a second way to ask for a
+zone (`zoneAt` for one instant, `calendarFor` for a year) that a reader has to keep apart.
+`test/calendar.test.js` compares both to the readable functions slot by slot, which is the
+guard that makes the split safe.
+
+## 2026-12-14 — Four-digit numbers are grouped, against CLDR's Polish default
+
+**Decision.** Every figure goes through `src/lib/format.js`, which formats with
+`useGrouping: 'always'`, so a bill prints **3 336,44 zł** and not **3336,44 zł**.
+
+**Why.** CLDR leaves a four-digit number ungrouped in Polish, which is defensible typography and
+unreadable in a column of bills — and the audit CLI already grouped, so the page and the
+terminal disagreed on the same figure. One convention in the terminal, on the page and in the
+documents is worth more than the nicety.
+
+**Cost.** A Polish typographer could object to the space in a four-digit number. The figures are
+still correct to the grosz, and `test/audit.test.js` pins the headline string.

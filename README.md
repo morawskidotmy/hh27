@@ -26,7 +26,7 @@ npm run dev     # http://localhost:5173
 ## Test it
 
 ```bash
-npm test        # node --test, 93 tests
+npm test        # node --test, 110 tests, about two seconds
 npm run audit   # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
 ```
@@ -50,9 +50,23 @@ same numbers offline.
 
 ## What works today
 
-A skeleton on one real day of PSE prices, over a bundled year:
+Eight questions about a household, a year of quarter-hours built from them, and a report that
+prices that year under every tariff of the operator the household is on:
 
-- the quarter-hour price curve for 2026-12-13, from the PSE `rce-pln` API;
+- **the year report**, and it is the first thing on the page: one sentence with a złoty figure —
+  *"Na G12w zapłacisz o 118,32 zł mniej niż dziś na G11, przy niezmienionym zużyciu"* — then the
+  current bill, the cheapest one, the difference and the metered year, then every tariff ranked
+  with the zone split, then the CO₂ estimate with its method one tap away. The questions sit in
+  a column beside it at 980 px and wider, so a changed answer moves a number that is already on
+  screen: 37 ms per answer, because `src/lib/calendar.js` answers the local calendar once per
+  timeline instead of once per slot;
+- **the fairness view**: the same tariffs priced for eight representative households, so the
+  report says who a recommendation would hurt. On the 2026 TAURON table G12w is dearer for
+  nobody in the panel, while G12 costs one household 15,40 zł more — a five-person flat that
+  cooks on gas — and the report names it;
+- the quarter-hour price curve for 2026-12-13, from the PSE `rce-pln` API, with three flexible
+  loads placed in their cheapest feasible window and the saving against a typical evening
+  schedule;
 - **a full year of real prices**, 2025 as 35 040 quarter-hours in 239 kB: minimum
   −532.33 zł/MWh on 19 June at 14:00, maximum 1 864.27 on 2 June at 20:00, and 1 414
   negative slots. Every one of the 384 rows re-checked against PSE matched exactly;
@@ -65,9 +79,7 @@ A skeleton on one real day of PSE prices, over a bundled year:
   the formula and every series deliberately left out are written into the file's header, so
   the number carries its own derivation;
 - three flexible loads with their own windows, including an electric car available from
-  17:00 until 07:00;
-- a plan that puts each load in its cheapest feasible window, and the saving against a
-  typical evening schedule;
+  17:00 until 07:00, each placed in its cheapest feasible window;
 - **eight answers become a year of quarter-hours**: `src/lib/profile.js` builds the 35 040
   values `billFor` takes from the questionnaire — people, flat or house, how it heats and
   heats water, whether it cooks on electricity, which appliances run, the car and the panels
@@ -86,13 +98,14 @@ A skeleton on one real day of PSE prices, over a bundled year:
 - tests that check the chosen window against a brute-force search, that no load overruns
   its deadline, that an overnight window wraps past midnight, that the bundled years have
   every quarter-hour of every local day including the two the clock changes, that the
-  carbon year agrees with an independent published estimate to within 20%, and that every
-  zone boundary is where the tariff says it is in Polish local time.
+  carbon year agrees with an independent published estimate to within 20%, that every zone
+  boundary is where the tariff says it is in Polish local time, and that the fast calendar
+  agrees with the readable date functions on all 35 040 slots of 2025.
 
-It is a skeleton: loads are placed independently, so the main fuse is not yet a constraint,
-and the page still shows one day of prices for a stated appliance set. The questionnaire and
-the year audit are in the library and the CLI until the report screen lands. `PLAN.md` is the
-order the rest happens in.
+It is a working calculator with two gaps left in the open: loads are placed independently, so
+the main fuse is not yet a constraint, and the consumption year is a model rather than a meter
+reading — the CSV import in `PLAN.md` is the fix. The dynamic contract, the forecast and the
+scale view are next; `PLAN.md` is the order they happen in.
 
 ## Layout
 
@@ -105,7 +118,9 @@ src/lib/load.js       the national load year, same codec under its own column
 src/lib/carbon.js     the fuel factors, the method, and one quarter-hour's intensity
 src/lib/schedule.js   appliances, windows, the day plan
 src/lib/profile.js    the eight questions, and a year of quarter-hours from them
+src/lib/calendar.js   the local calendar of a timeline, once, for every slot
 src/lib/tariff.js     zones, holidays, and a year of quarter-hours as a bill
+src/lib/audit.js      the ranking, the headline sentence, the fairness panel, the CO₂ figure
 src/lib/holidays.js   the statutory non-working days, computed from Easter
 src/lib/warsaw.js     Polish wall clock: the EU summer-time rule, local dates
 src/lib/format.js     Polish number formatting

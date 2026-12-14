@@ -3,22 +3,21 @@
 The backlog the loop executes, in order. One item per iteration unless an item is trivial.
 Every item ends with something checkable — a command, a number, or a rendered screen.
 
-**Next three:** the audit screen with the headline sentence and the fairness view · a meter
-import that replaces the questionnaire · the dynamic contract as a seventh option.
+**Next three:** a meter import that replaces the questionnaire · the dynamic contract as a
+seventh option · the household forecast for tomorrow, with its error on held-out days.
 
 ## Where the project is
 
-A running skeleton on real data: three bundled years on one timeline, a transcribed 2026
-tariff table for two sellers and two operators, an engine that turns a year of quarter-hours
-into a bill, and a questionnaire that turns eight answers into that year. One page shows a
-real PSE day (2026-12-13), lets you pick appliances, and places them on the cheapest feasible
-window, with the saving against a typical evening schedule. The whole of 2025 is bundled three
-times, slot for slot on the same 35 040 quarter-hours: 239 kB of day-ahead prices, 309 kB of
-national load and 242 kB of grid carbon intensity, each with a script that rebuilds it and a
-test that pins it. 93 tests pass with no install step.
+A working calculator on real data: eight questions about a household, a year of quarter-hours
+built from them, and a report that prices that year under every tariff of the operator the
+household is on, names the cheapest, and says what the switch is worth. Under the report, the
+same page places a wash, a dishwasher and a car on a real PSE day. The whole of 2025 is bundled
+three times, slot for slot on the same 35 040 quarter-hours: 239 kB of day-ahead prices, 309 kB
+of national load and 242 kB of grid carbon intensity, each with a script that rebuilds it and a
+test that pins it. 110 tests pass with no install step, in two seconds.
 
 ```bash
-npm test              # 93 tests, node --test
+npm test              # 110 tests, node --test, about two seconds
 npm run dev           # http://localhost:5173
 npm run audit         # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
@@ -26,6 +25,25 @@ npm run audit -- --kwh 6000 --phases three
 npm run verify:data   # re-fetch 9 days from PSE (4 price, 5 load), compare to the last decimal
 npm run fetch:carbon  # rebuild the carbon year from one request, about three seconds
 ```
+
+**The report screen.** The page opens on the eight questions and the report side by side, so a
+changed answer moves a number that is already on screen: **37 ms** per answer in the browser.
+The headline, the ranked list and the *przy niezmienionym zużyciu* label all sit above the fold
+at 1100 px (headline at 316 px, label at 468 px, table at 769 px in a 900 px viewport). The flat
+of four reads **118,32 zł** a year cheaper on G12w than on its own G11, the same figure
+`npm run audit` prints, because both call `src/lib/audit.js`. Under the list sits the fairness
+view: the three tariffs priced for eight representative households, so a recommendation carries
+the people it would hurt. On the 2026 TAURON table G12w is dearer for nobody in the panel, while
+G12 costs one household **15,40 zł** more — a five-person flat that cooks on gas — and the report
+names it. The CO₂ figure for the flat of four is **1 917 kg** in the year at **666 g/kWh**,
+labelled an estimate, with the method one tap away.
+
+**Why it is fast.** `src/lib/calendar.js` answers the local calendar — month, weekday,
+holiday, minute of day — once per timeline as typed arrays, and `zonesFor` turns that into one
+zone per slot per tariff. A bill fell from **186 ms** to about **2 ms**, a profile year from
+288 ms to 15 ms, and the suite from 8.5 s to 2 s. `test/calendar.test.js` compares the
+arithmetic to `localDateKey`, `localClock` and `isNonWorkingDay` on all 35 040 slots of 2025,
+so the speedup cannot move a zone boundary.
 
 **The generated household.** Eight answers build 35 040 values on the bundled timeline out of
 component budgets — a fridge at 0.77 kWh a day, a wash at 0.9, 30 litres of hot water a person
@@ -91,8 +109,8 @@ they part.
 - [x] Cost engine: a profile and a tariff give a yearly bill — `src/lib/tariff.js` splits a year of quarter-hours into energy, network charge, three levies, excise, standing charge, capacity charge and abonament, then VAT on the whole; the three published annual bills match to the grosz, the capacity band reads the total to the watt-hour so a year of exactly 1 200 kWh stays in its band, and `npm run audit` prints the ranked bills for the generated household
 - [x] Audit across every bundled tariff and operator — the engine ranks them and `npm run audit` now prints the generated household's ranking with the gap against its own G11: **118,32 zł** for the flat of four, **449,41 zł** for the heat-pump house, against a **484,40 zł** spread across two operators that a household cannot choose between; the fairness view moves to the report screen
 - [ ] Dynamic contract as a seventh option — priced off the day-ahead curve we bundle plus a published seller margin, with the error against TGE's Fixing I stated rather than hidden, and G14dynamic's four usage classes on the network side
-- [ ] Fairness view — for each tariff, who pays more than on the current one, so the report cannot recommend a tariff that hurts the household it is shown to
-- [ ] Report screen — the questionnaire, the ranked list, the headline sentence with a złoty figure, and the "przy niezmienionym zużyciu" label visible without scrolling; the CO₂ figure carries its estimate label and its method one tap away
+- [x] Fairness view — `src/lib/audit.js` prices a fixed panel of eight representative households under every candidate tariff and reports, per tariff, how many would pay less and which would pay more; on the TAURON 2026 table G12w hurts nobody in the panel while G12 costs the gas-cooking five-person flat **15,40 zł** a year, `test/audit.test.js` re-prices the named household independently and checks that every row accounts for all eight
+- [x] Report screen — the page opens on the eight questions beside the report; the headline carries the złoty figure and the *przy niezmienionym zużyciu* label, both above the fold at 1100 px; the ranked list marks the current and the cheapest tariff, the CO₂ figure carries its estimate label and a `<details>` method, and one answer change recomputes the report in **37 ms** in the browser, checked by screenshot at 390 and 1100 px and by scripted interaction (one person, a heat-pump house with a car and 6 kWp, the PGE operator, already-on-the-cheapest tariff, no appliances)
 
 ## Phase 4 — the plan
 
