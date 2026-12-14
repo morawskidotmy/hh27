@@ -119,6 +119,26 @@ groups is a transcription job that would eat a week.
 extended. The interface must say which operators are covered rather than pretending to be
 complete.
 
+## 2026-12-14 — One dense codec and one timeline for both bundled years
+
+**Decision.** The price year and the load year are the same file shape: one value per
+quarter-hour, no timestamps, the header carrying `start-utc` and `step-minutes`. One codec
+in `src/lib/series.js` parses and writes both, one fetch routine in `scripts/lib/pse.mjs`
+builds both, and one spot checker in `scripts/lib/spot-check.mjs` verifies both. Each
+dataset keeps its own parser name (`parsePriceCsv`, `parseLoadCsv`) and refuses the other's
+column.
+
+**Why.** `kse-load` has exactly the price endpoint's awkwardness: `dtime_utc` marks the end
+of the period, a range query stops at 100 rows, and the local labels are wrong on the two
+days the clock changes. A copy of the fetch script would have been a second place for an
+off-by-one slot. Sharing the timeline also buys the property the scale view needs — slot
+*i* is the same quarter-hour in both files — and a test now asserts the two series start at
+the same instant and have the same length. The refactor was proved neutral by regenerating
+the price year and diffing: identical except the `fetched` timestamp.
+
+**Cost.** The value array is called `values`, not `prices`, so a reader of the price file
+loses a domain name in the code. Two small script-side modules to import.
+
 ## 2026-12-14 — Polish interface, English code and documents
 
 **Decision.** All user-facing copy in Polish. Identifiers, comments, commits and docs in

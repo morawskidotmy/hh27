@@ -26,19 +26,20 @@ npm run dev     # http://localhost:5173
 ## Test it
 
 ```bash
-npm test        # node --test, 37 tests
+npm test        # node --test, 42 tests
 ```
 
 There are no runtime dependencies, so a clean clone runs without `npm install`.
 
 ## Refresh the data
 
-The app reads only the files in `src/data/`. They are snapshots, and two commands
+The app reads only the files in `src/data/`. They are snapshots, and three commands
 regenerate and check them:
 
 ```bash
 npm run fetch:prices -- --year 2025   # a year of PSE prices, about 90 seconds
-npm run verify:data                   # re-fetch 4 days and compare to the grosz
+npm run fetch:load -- --year 2025     # a year of national load, the same shape
+npm run verify:data                   # re-fetch 9 days and compare to the last decimal
 ```
 
 `verify:data` needs the network and is not part of `npm test`; the test suite pins the
@@ -52,6 +53,10 @@ A skeleton on one real day of PSE prices, over a bundled year:
 - **a full year of real prices**, 2025 as 35 040 quarter-hours in 239 kB: minimum
   −532.33 zł/MWh on 19 June at 14:00, maximum 1 864.27 on 2 June at 20:00, and 1 414
   negative slots. Every one of the 384 rows re-checked against PSE matched exactly;
+- **a full year of national load** on the same 35 040 quarter-hours, 309 kB: minimum
+  10 463.96 MW on Easter Monday at 05:45, maximum 26 134.96 MW on 24 November at 12:00,
+  and an average evening 5 529 MW above the small hours — the gap the scale view divides.
+  Every one of the 480 rows re-checked against PSE matched to 0.00 MW;
 - three flexible loads with their own windows, including an electric car available from
   17:00 until 07:00;
 - a plan that puts each load in its cheapest feasible window, and the saving against a
@@ -69,15 +74,19 @@ happens in.
 ```
 index.html            the page
 src/app.js            rendering and state
+src/lib/series.js     the bundled years: the dense CSV codec and the slot timeline
 src/lib/prices.js     price series, window cost, cheapest window
+src/lib/load.js       the national load year, same codec under its own column
 src/lib/schedule.js   appliances, windows, the day plan
-src/lib/series.js     the bundled year: parse and write the dense CSV
 src/lib/warsaw.js     Polish wall clock: the EU summer-time rule, local dates
 src/lib/format.js     Polish number formatting
 src/data/             bundled datasets, with provenance in each file
 scripts/serve.mjs     static file server for development
+scripts/lib/          the PSE fetch, the dense year and the spot check, shared by both datasets
 scripts/fetch-prices.mjs   rebuild a year of prices from PSE
-scripts/verify-prices.mjs  check the bundled year against the live API
+scripts/fetch-load.mjs     rebuild a year of national load from PSE
+scripts/verify-prices.mjs  check the bundled prices against the live API
+scripts/verify-load.mjs    check the bundled load against the live API
 test/                 node:test suites
 docs/CONCEPT.md       the product, the user, the demo
 docs/DECISIONS.md     decisions already made, with reasons

@@ -78,6 +78,49 @@ the scale view: how much of the evening peak a given number of households could 
 
 - Note: this entity rejects a plain `?business_date=` parameter and needs the OData
   `$filter` form, unlike the price endpoint.
+- The row shape is the price one: `dtime_utc` is the **end** of the period, the local
+  labels are unreliable on the clock-change days, and a range query stops at 100 rows.
+  A year is therefore fetched one business date per request, exactly like the prices.
+- Values are MW with five decimals upstream; the bundle keeps two (0.01 MW, 10 kW).
+
+### The bundled year, `src/data/load-2025.csv`
+
+The whole of 2025 as one dense series on **the same timeline as the prices**: slot *i*
+names the same quarter-hour in both files. **35 040 slots**, 309 kB, fetched 2026-12-14,
+`filled: 0`, the same 92-slot and 100-slot days at the clock changes.
+
+| Fact | 2025 |
+| --- | --- |
+| min | **10 463.96** MW, 2025-04-21 05:45 (Easter Monday) |
+| max | **26 134.96** MW, 2025-11-24 12:00 (cold snap) |
+| mean | **18 074.65** MW |
+| peak hour of an average day | 19:00, **20 325** MW |
+| trough hour | 03:00, **14 572** MW |
+| winter vs summer mean | January **19 784**, August **16 272** MW |
+
+The evening is what the scale view divides: the average 18:00–20:00 block is
+**20 178 MW**, the 02:00–04:00 block **14 649 MW**, so the shiftable gap is about
+**5.5 GW**. One household moving 2 kW is a rounding error against that, which is the
+honest way to present the number.
+
+Only `load_actual` is bundled. `load_fcst` is PSE's own day-ahead forecast for the same
+slot; nothing in the product reads it, and a second column would add 300 kB to a file the
+browser downloads.
+
+Refresh and check:
+
+```bash
+npm run fetch:load -- --year 2025   # rewrites the CSV, header carries the fetch date
+npm run verify:load                 # re-fetches 5 days from PSE, compares to 0.01 MW
+```
+
+The verifier re-checks the first day, the day of the annual minimum, the day of the annual
+maximum, and both days the clock changes. The last live run matched **480 of 480 rows with
+a maximum difference of 0.00 MW**.
+
+Both years are read by one codec and one timeline (`src/lib/series.js`), so a slot index
+cannot drift between them; `test/data.test.js` asserts the two files start at the same
+instant and have the same length.
 
 ## 3. Generation mix — energy-charts.info
 
