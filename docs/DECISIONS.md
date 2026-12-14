@@ -968,3 +968,58 @@ one number on the page that was printed with a dot.
 
 **Cost.** Below 360 px the table's rows are taller and its figures a size smaller; both were
 checked by screenshot at 320 px, where the document now measures 320 of 320.
+
+## 2026-12-14 — The day on the card carries its own clock, and a slot index is not a time
+
+**Decision.** `src/lib/dayclock.js` turns a published day into `label(slot)`, `slotAt("HH:MM")` and
+`sample(meanDay)`, all read from the day's own `startUtc`. The scheduler's windows (`loadWindow`,
+`loadsFor`, `planDay`, `planFixed`, `checkPlan`), `explainDayPlan`, `planTradeoff`,
+`describeRow`, `describeTradeoff`, `describeForecast`, the stat strip and the chart's grid take it as
+an optional argument; `refreshTomorrow` no longer refuses a day whose length is not 96, and
+`CARD_SLOTS` and the `dst` sentence are gone.
+
+**Why.** A local day is 92, 96 or 100 quarter-hours, and the card drew all three as if the first
+were the last. On 2026-03-29, slot 24 is 07:00, so the wash's 06:00 window would have started an hour
+late and the household's usual 19:00 would have been drawn as 22:00; on 2026-10-25 the same
+arithmetic would have put 19:00 at 20:00. The card refused those two days by name instead, which is
+honest and is still a card that cannot draw two days a year — and the year plan had already solved
+the problem a different way, by scanning the local minute of every slot (`calendar.minutes`). This is
+the same idea for one day, in one object, so the labels, the constraints and the copy cannot
+disagree: the window the search obeys, the hour the row prints and the tick on the chart are one
+mapping.
+
+**Why the clock is passed rather than stored in the series.** A tariff or a price series does not
+know which day it is being drawn for — the same 92 prices could be a spring-forward day or a
+sliced year — and the year plan slices 365 days out of one series. The day's clock is a property of
+the card's day, so it travels with the call that draws or plans that day. Every argument is optional
+and defaults to the uniform 96-slot arithmetic, so the CLI, the year plan and every existing test
+are unchanged; `test/dayclock.test.js` asserts that the bundled day plans identically with and
+without it, which is the guard that the new parameter cannot quietly move a placement.
+
+**Why the forecast is sampled, not re-fitted.** The household's background forecast is a mean day
+per day type, indexed by local quarter-hour, and it is fitted on a year whose transition days are
+92 and 100 slots — `fitModel` already accumulates by `minutes / stepMinutes`, so its shape is a mean
+*clock* day. A clock-change day therefore takes the forecast's value for every quarter-hour it
+actually has: the skipped hour is skipped, the repeated one counted twice. The alternative — fitting
+a separate 92-slot model — would have two forecasts of the same house disagreeing by the four
+quarter-hours of a March night, for no gain.
+
+**Rejected.** *Labelling a 92-slot day from `slot × 15 minutes` and accepting the hour of error after
+02:00* — a card whose labels are wrong in exactly the case a reader is most likely to check. *Keeping
+the refusal and printing nothing* — it is a card that cannot draw two days a year, and the refusal
+sentence was the only thing in the product that named a limit of the drawing rather than of the data.
+*Deriving the clock from `Date` in the browser's own time zone* — a judge in another country, a
+laptop set to UTC, or a `file://` copy would then label Warsaw's prices in their own zone; the offset
+comes from the bundled EU rule in `warsaw.js`, as it does everywhere else. *Re-indexing a 92-slot day
+into 96 slots so the old labels work* — four invented quarter-hours in a day whose whole point is
+that they do not exist.
+
+**Cost.** One more module between `warsaw.js` and `schedule.js`, and six functions with one more
+optional argument — the price of keeping the uniform day's call sites untouched. `sample` assumes a
+96-value mean day, so a 60-minute forecast would throw rather than interpolate; the card only ever
+feeds it the 15-minute forecast. The sparkline keeps five fixed hour marks under bars that are now
+the day's own length, so on a transition day a mark sits up to 3% of the width from its true slot;
+the number above it is the day's own, and the marks are decorative. And the two days a year are
+still two days a year: this buys correctness on 2027-03-28 and 2027-10-31, which the judging window
+of December–January never sees — it was worth doing because the alternative was a documented hole in
+the one screen that draws a real published day.

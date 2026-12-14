@@ -28,7 +28,7 @@ npm run dev     # http://localhost:5173
 ## Test it
 
 ```bash
-npm test        # node --test, 211 tests, a few seconds
+npm test        # node --test, 218 tests, a few seconds
 npm run audit   # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
 npm run plan    # a year of cycles placed under a deadline and the household's fuse
@@ -102,11 +102,14 @@ prices that year under every tariff of the operator the household is on:
   at 17:11, and headed itself **Plan na jutro**. The line under the heading names the published
   curve and the forecast beside it, because the household's background is a model. The request is
   deferred 300 ms, aborted after 6 s, and every failure — not published yet, no network, an
-  incomplete day, a clock-change day — leaves the bundled day on screen with one Polish sentence
-  naming which happened. Carbon stays on the bundled day, since energy-charts refuses cross-origin
-  reads and tomorrow has no measured mix: the emission stat, curve, column, row and slider are
-  absent there and one sentence says why, with one button to switch between the two days.
-  `npm run tomorrow` reads the same day from the terminal;
+  incomplete day — leaves the bundled day on screen with one Polish sentence naming which
+  happened. A day that changes the clocks is no longer one of those failures: it is 92 or 100
+  quarter-hours instead of 96, and `src/lib/dayclock.js` reads the hour labels, the chart's grid,
+  the wash's 06:00 and the car's 07:00 from the day's own start instant, so the card plans it like
+  any other day and the stat strip says `z 92 kwadransów`. Carbon stays on the bundled day, since
+  energy-charts refuses cross-origin reads and tomorrow has no measured mix: the emission stat,
+  curve, column, row and slider are absent there and one sentence says why, with one button to
+  switch between the two days. `npm run tomorrow` reads the same day from the terminal;
 - **a full year of real prices**, 2025 as 35 040 quarter-hours in 239 kB: minimum
   −532.33 zł/MWh on 19 June at 14:00, maximum 1 864.27 on 2 June at 20:00, and 1 414
   negative slots. Every one of the 384 rows re-checked against PSE matched exactly;
@@ -220,6 +223,7 @@ src/lib/tradeoff.js   the złoty/CO₂ shadow price, the slider, and the sentenc
 src/lib/explain.js    why each appliance stands where the plan puts it, and what it beat
 src/lib/forecast.js   the background's shape, level and trend, scored against a naive baseline
 src/lib/tomorrow.js   the day on the card: PSE's published curve, and which side is a forecast
+src/lib/dayclock.js   the card day's own clock: hour labels, windows and 92/100-slot days
 src/lib/plan-year.js  365 days of cycles at the usual times and at the planned ones
 src/lib/scale.js      the same plan in a thousand households, on the national load curve
 src/lib/profile.js    the eight questions, and a year of quarter-hours from them
