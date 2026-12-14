@@ -24,10 +24,11 @@
  */
 
 import { money } from './format.js';
+import { kwhByClass } from './compass.js';
 import { measuredProfile, meterYear } from './meter.js';
 import { hourlyAveraged, priceStats } from './prices.js';
 import { DEFAULT_ANSWERS, profileFor, profileYear } from './profile.js';
-import { billFor, dynamicOptionFor, resolveTariffs, zonesFor } from './tariff.js';
+import { billFor, dynamicOptionFor, g14OptionFor, resolveTariffs, zonesFor } from './tariff.js';
 
 /**
  * A representative household for the fairness view: a label the report can
@@ -85,6 +86,19 @@ export const CURRENT_GROUPS = ['G11', 'G12', 'G12w'];
  * @property {number} floorExtra              PLN the cennik's minimum price added, 0 on this year
  * @property {number} hourlyGross             the same bill settled hourly
  * @property {number} resolutionDiff          PLN between the two settlements
+ */
+
+/**
+ * The dynamic cennik billed on the compass-driven group (G14dynamic), which is
+ * the only tariff whose network charge depends on when the household uses
+ * electricity rather than on the clock.
+ *
+ * @typedef {object} CompassView
+ * @property {import('./tariff.js').TariffOption} option
+ * @property {import('./tariff.js').Bill} bill
+ * @property {{id: string, label: string, kwh: number, share: number}[]} classes  the household's kWh per class
+ * @property {number} deltaVsNetworkGroup  PLN gross against the same energy on the current network group
+ * @property {number} shareAbove           share of the household's kWh in S3 and S4
  */
 
 /**
@@ -150,6 +164,7 @@ function indexOf(priceYear, timeline) {
  * @property {string} subline       the two bills behind it
  * @property {{kg: number, gPerKwh: number, method: string} | null} co2
  * @property {DynamicView | null} dynamic  the dynamic contract, when an index year was passed
+ * @property {CompassView | null} g14      the same cennik on G14dynamic, when a compass year was passed
  */
 
 /**
@@ -159,7 +174,9 @@ function indexOf(priceYear, timeline) {
  * With `priceYear`, the ranking also carries the seller's dynamic contract,
  * priced on the bundled index and billed on the group the household is already
  * on. Without it there is no index to price against, so the report leaves the
- * dynamic row out rather than guessing.
+ * dynamic row out rather than guessing. With `compass` as well, it also carries
+ * the same cennik on G14dynamic, whose network charge is the compass class of
+ * each quarter-hour.
  *
  * @param {object} input
  * @param {Partial<import('./profile.js').Answers>} input.answers
@@ -171,6 +188,7 @@ function indexOf(priceYear, timeline) {
  * @param {{startUtc: number, stepMinutes: number, slots?: number}} [input.timeline]
  * @param {{startUtc: number, values: number[]} | null} [input.carbon]  parsed carbon year
  * @param {{startUtc: number, values: number[]} | null} [input.priceYear] parsed price year
+ * @param {{startUtc: number, values: number[]} | null} [input.compass]   parsed compass year
  * @param {import('./meter.js').MeterFile | null} [input.meter]  the household's own export, if it uploaded one
  * @returns {Audit}
  */
@@ -184,15 +202,18 @@ export function auditFor({
   timeline = profileYear(),
   carbon = null,
   priceYear = null,
+  compass = null,
   meter = null,
 }) {
   const operator = operatorFor(data, operatorId);
   const { options, terms } = resolveTariffs(data);
   const index = priceYear === null ? null : indexOf(priceYear, timeline);
   const dynamic = index === null ? null : dynamicOptionFor(data, { operatorId, group: currentGroup });
+  const g14 = index === null || compass === null ? null : g14OptionFor(data, { operatorId });
   const mine = [
     ...options.filter((option) => option.operatorName === operator.name),
     ...(dynamic === null ? [] : [dynamic]),
+    ...(g14 === null ? [] : [g14]),
   ];
 
   // The household's own meter beats the model of it, and a partial export is
@@ -202,8 +223,9 @@ export function auditFor({
   const kwhPerSlot = targetKwh === null ? profile.kwhPerSlot : scale(profile.kwhPerSlot, targetKwh / profile.annualKwh);
   const annualKwh = targetKwh === null ? profile.annualKwh : targetKwh;
 
-  // One zone array per tariff: the bill is then a sum over slots.
-  const zones = new Map(mine.map((option) => [option.id, zonesFor(option, timeline, kwhPerSlot.length)]));
+  // One zone array per tariff: the bill is then a sum over slots. Only a
+  // compass-driven group reads the compass; the clock tariffs ignore it.
+  const zones = new Map(mine.map((option) => [option.id, zonesFor(option, timeline, kwhPerSlot.length, compass)]));
   const billUnder = (kwh, option, overrides = {}) =>
     billFor(kwh, timeline, option, terms, {
       phases,
@@ -261,7 +283,8 @@ export function auditFor({
     elsewhere,
     ...sentenceFor({ best, current, saving, profile }),
     co2: carbon === null ? null : carbonOf(kwhPerSlot, timeline, carbon),
-    dynamic: dynamicOf(rows, kwhPerSlot, index, billUnder),
+    dynamic: dynamicOf(rows, currentGroup, kwhPerSlot, index, billUnder),
+    g14: g14Of(rows, currentGroup, kwhPerSlot, compass, billUnder),
   };
 }
 
@@ -276,13 +299,16 @@ export function auditFor({
  * period moves the figure; for an hourly profile it moves nothing.
  *
  * @param {AuditRow[]} rows
+ * @param {string} currentGroup
  * @param {number[]} kwhPerSlot
  * @param {number[] | null} index
  * @param {(kwh: number[], option: import('./tariff.js').TariffOption, overrides?: object) => import('./tariff.js').Bill} billUnder
  * @returns {DynamicView | null}
  */
-function dynamicOf(rows, kwhPerSlot, index, billUnder) {
-  const row = rows.find((entry) => entry.option.indexEnergy !== undefined);
+function dynamicOf(rows, currentGroup, kwhPerSlot, index, billUnder) {
+  const row = rows.find(
+    (entry) => entry.option.indexEnergy !== undefined && entry.option.networkGroup === currentGroup,
+  );
   if (row === undefined || index === null) return null;
 
   const hourly = billUnder(kwhPerSlot, row.option, { index: hourlyAveraged(index) });
@@ -299,6 +325,44 @@ function dynamicOf(rows, kwhPerSlot, index, billUnder) {
     floorExtra: bill.floorExtra,
     hourlyGross: hourly.gross,
     resolutionDiff: hourly.gross - bill.gross,
+  };
+}
+
+/**
+ * The compass-billed row as the report needs it: the bill, how the household's
+ * own kilowatt-hours divided between the four classes, and what the same energy
+ * would cost on the network group it is on today.
+ *
+ * The last number is the one that matters. The compass makes the network charge
+ * depend on when the household uses electricity, so on this tariff the plan is
+ * worth more than on any other — and the classes show where the household's
+ * load already sits, which is what the plan has to work with.
+ *
+ * @param {AuditRow[]} rows
+ * @param {string} currentGroup
+ * @param {number[]} kwhPerSlot
+ * @param {{values: number[]} | null} compass
+ * @param {(kwh: number[], option: import('./tariff.js').TariffOption, overrides?: object) => import('./tariff.js').Bill} billUnder
+ * @returns {CompassView | null}
+ */
+function g14Of(rows, currentGroup, kwhPerSlot, compass, billUnder) {
+  const row = rows.find((entry) => entry.option.zoneSource === 'compass');
+  if (row === undefined || compass === null) return null;
+
+  const sameEnergy = rows.find(
+    (entry) => entry.option.indexEnergy !== undefined && entry.option.networkGroup === currentGroup,
+  );
+  const classes = kwhByClass(kwhPerSlot, compass);
+  const shareAbove = classes
+    .filter((entry) => entry.id === 'S3' || entry.id === 'S4')
+    .reduce((sum, entry) => sum + entry.share, 0);
+
+  return {
+    option: row.option,
+    bill: row.bill,
+    classes,
+    deltaVsNetworkGroup: sameEnergy === undefined ? 0 : row.bill.gross - sameEnergy.bill.gross,
+    shareAbove,
   };
 }
 
@@ -327,6 +391,7 @@ function dynamicOf(rows, kwhPerSlot, index, billUnder) {
  * @param {{startUtc: number, stepMinutes: number, slots?: number}} [input.timeline]
  * @param {{name: string, answers: import('./profile.js').Answers}[]} [input.panel]
  * @param {{startUtc: number, values: number[]} | null} [input.priceYear] parsed price year, for the dynamic row
+ * @param {{startUtc: number, values: number[]} | null} [input.compass]   parsed compass year, for the G14dynamic row
  * @returns {{panelSize: number, rows: FairnessRow[]}}
  */
 export function fairnessFor({
@@ -337,21 +402,24 @@ export function fairnessFor({
   timeline = profileYear(),
   panel = FAIRNESS_PANEL,
   priceYear = null,
+  compass = null,
 }) {
   const operator = operatorFor(data, operatorId);
   const { options, terms } = resolveTariffs(data);
   const index = priceYear === null ? null : indexOf(priceYear, timeline);
   const dynamic = index === null ? null : dynamicOptionFor(data, { operatorId, group: currentGroup });
+  const g14 = index === null || compass === null ? null : g14OptionFor(data, { operatorId });
   const mine = [
     ...options.filter((option) => option.operatorName === operator.name),
     ...(dynamic === null ? [] : [dynamic]),
+    ...(g14 === null ? [] : [g14]),
   ];
   const today = mine.find((option) => option.group === currentGroup);
   if (today === undefined) {
     throw new Error(`${operator.name} nie ma taryfy ${currentGroup}`);
   }
 
-  const zones = new Map(mine.map((option) => [option.id, zonesFor(option, timeline, timeline.slots)]));
+  const zones = new Map(mine.map((option) => [option.id, zonesFor(option, timeline, timeline.slots, compass)]));
   const billUnder = (kwh, option) =>
     billFor(kwh, timeline, option, terms, {
       phases,

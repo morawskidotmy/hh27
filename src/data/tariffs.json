@@ -67,6 +67,20 @@
             { "day": "workday", "from": "22:00", "to": "06:00", "zone": "pozaszczytowa" },
             { "day": "free", "from": "00:00", "to": "24:00", "zone": "pozaszczytowa" }
           ]
+        },
+        "G14dynamic": {
+          "standingPlnPerMonth": { "singlePhase": 7.38, "threePhase": 10.86 },
+          "distributionPlnPerKwh": { "S1": 0.0224, "S2": 0.0893, "S3": 0.3881, "S4": 2.3756 },
+          "defaultZone": "S2",
+          "zoneSource": "compass",
+          "schedule": [],
+          "note": [
+            "Cztery klasy zużycia w miejsce stref czasowych: S1 zalecane użytkowanie, S2 normalne,",
+            "S3 zalecane oszczędzanie, S4 wymagane ograniczenie. Stawki netto za kWh z taryfy OSD na 2026.",
+            "Klasę każdej godziny publikuje PSE w Energetycznym kompasie (entity pdgsz) dzień wcześniej",
+            "i zmienia ją w ciągu doby; do rozliczeń idą strefy ustalone po zakończeniu doby, więc",
+            "src/data/compass-2025.csv niesie wartości is_active. Grupa wymaga licznika zdalnego odczytu."
+          ]
         }
       }
     },
@@ -155,12 +169,10 @@
           "group": "G14dynamic",
           "source": "https://tauron-dystrybucja.pl/-/media/offer-documents/dystrybucja/aktualna-taryfa/wyciag-z-taryfy-td-sa-na-rok-2026-dla-odbiorcow-grup-g.ashx",
           "decision": "DRE.WRE.4211.54.8.2025.ASa1, 17 December 2025",
-          "classesPlnPerKwh": { "S1": 0.0224, "S2": 0.0893, "S3": 0.3881, "S4": 2.3756 },
           "note": [
-            "Grupa dystrybucyjna G14dynamic: cztery strefy (zalecane użytkowanie, normalne, zalecane",
-            "oszczędzanie, wymagane ograniczenie), stawki netto z taryfy OSD na 2026. Godziny stref",
-            "publikuje PSE w Energetycznym kompasie dzień wcześniej i zmieniają się z dnia na dzień,",
-            "a tej historii nie mamy w pakiecie, więc sieci nie wyceniamy po strefach."
+            "Grupa dystrybucyjna G14dynamic jest w `operators.tauron.groups`: cztery strefy w miejsce",
+            "godzin z zegara, a ich godziny pochodzą z Energetycznego kompasu PSE. Ten blok wskazuje",
+            "grupę, z którą cennik dynamiczny jest sprzedawany jako jedna oferta; stawki są w taryfie OSD."
           ]
         }
       }

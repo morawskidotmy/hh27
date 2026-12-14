@@ -16,6 +16,7 @@
     "fetch:load": "node scripts/fetch-load.mjs",
     "fetch:carbon": "node scripts/fetch-carbon.mjs",
     "fetch:day": "node scripts/fetch-day.mjs",
+    "fetch:compass": "node scripts/fetch-compass.mjs",
     "verify:data": "node scripts/verify-prices.mjs && node scripts/verify-load.mjs",
     "verify:prices": "node scripts/verify-prices.mjs",
     "verify:load": "node scripts/verify-load.mjs",

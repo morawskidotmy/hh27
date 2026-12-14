@@ -35,6 +35,7 @@
  */
 
 import { calendarAt, calendarFor } from './calendar.js';
+import { compassZones } from './compass.js';
 import { localDateKey } from './warsaw.js';
 
 const MINUTE = 60_000;
@@ -84,6 +85,8 @@ const MINUTE = 60_000;
  * @property {number} subscriptionPlnPerMonth
  * @property {ZoneRule[]} schedule
  * @property {string} defaultZone
+ * @property {'clock'|'compass'} [zoneSource] how the zones are decided: wall-clock
+ *   rules (the default) or PSE's compass, which is what G14dynamic replaces them with
  */
 
 /**
@@ -210,12 +213,23 @@ export function zoneAt(option, utcMs) {
  * and the scale view will — repeats the same calendar work once per household.
  * This computes it once, and `billFor` takes the result as `settings.zones`.
  *
+ * A tariff whose `zoneSource` is `compass` has no clock: G14dynamic bills a
+ * quarter-hour by the class PSE published for it, so its zones come from the
+ * bundled compass year and a caller that forgets it gets an error rather than a
+ * bill priced in one class all year.
+ *
  * @param {TariffOption} option
  * @param {{startUtc: number, stepMinutes: number, slots?: number}} timeline
  * @param {number} [slots]
+ * @param {{startUtc: number, values: number[]} | null} [compass]
  * @returns {string[]}
  */
-export function zonesFor(option, timeline, slots = timeline.slots) {
+export function zonesFor(option, timeline, slots = timeline.slots, compass = null) {
+  if (option.zoneSource === 'compass') {
+    if (compass === null) throw new Error(`${option.id}: the G14dynamic zones need the compass year`);
+    return compassZones(compass, slots);
+  }
+
   const rules = parseSchedule(option.schedule);
   const calendar = calendarFor(timeline, slots);
   const zones = new Array(slots);
@@ -514,5 +528,28 @@ export function dynamicOptionFor(data, { operatorId, group }) {
     subscriptionPlnPerMonth: operator.subscriptionPlnPerMonth,
     schedule: network.schedule,
     defaultZone: network.defaultZone,
+    zoneSource: network.zoneSource ?? 'clock',
   };
+}
+
+/**
+ * The dynamic cennik billed on the operator's compass-driven group, if it has
+ * one: TAURON's Ceny Dynamiczne sold together with G14dynamic.
+ *
+ * This is the offer the two halves were built for. The energy price follows the
+ * exchange, the network charge follows the system operator's compass, and both
+ * are known a day ahead — so the only thing left that decides the bill is when
+ * the household runs its appliances. It is the option the scheduler can act on
+ * most directly, and the one the report prices with the bundled compass year.
+ *
+ * Returns null for an operator without such a group, which is PGE today.
+ *
+ * @param {any} data parsed `src/data/tariffs.json`
+ * @param {{operatorId: string}} operator
+ * @returns {TariffOption|null}
+ */
+export function g14OptionFor(data, { operatorId }) {
+  const group = data.operators[operatorId]?.groups?.G14dynamic;
+  if (group === undefined) return null;
+  return dynamicOptionFor(data, { operatorId, group: 'G14dynamic' });
 }

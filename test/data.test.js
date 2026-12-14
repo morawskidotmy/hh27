@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { instantOfSlot, parsePriceCsv } from '../src/lib/series.js';
 import { parseLoadCsv } from '../src/lib/load.js';
 import { parseCarbonCsv } from '../src/lib/carbon.js';
+import { parseCompassCsv } from '../src/lib/compass.js';
 import { localClock, localDateKey, utcFromLocal } from '../src/lib/warsaw.js';
 
 const series = parsePriceCsv(
@@ -15,6 +16,10 @@ const load = parseLoadCsv(await readFile(new URL('../src/data/load-2025.csv', im
 
 const carbon = parseCarbonCsv(
   await readFile(new URL('../src/data/carbon-2025.csv', import.meta.url), 'utf8'),
+);
+
+const compass = parseCompassCsv(
+  await readFile(new URL('../src/data/compass-2025.csv', import.meta.url), 'utf8'),
 );
 
 const STEP_MS = series.stepMinutes * 60_000;
@@ -129,6 +134,14 @@ test('the derived years sit on the price timeline, slot for slot', () => {
   assert.equal(carbon.stepMinutes, series.stepMinutes);
   assert.equal(carbon.startUtc, series.startUtc, 'the carbon year must start at the same instant');
   assert.equal(carbon.values.length, series.values.length);
+
+  // The compass is the zone schedule of G14dynamic, so a slot index has to name
+  // the same quarter-hour there too: a bill is energy × class.
+  assert.equal(compass.stepMinutes, series.stepMinutes);
+  assert.equal(compass.startUtc, series.startUtc, 'the compass year must start at the same instant');
+  assert.equal(compass.values.length, series.values.length);
+  assert.equal(compass.meta.filled, '0', 'the compass file should need no filling');
+  assert.match(compass.meta.sourceUrl, /^https:\/\/api\.raporty\.pse\.pl\/api\/pdgsz$/);
 });
 
 test('the load year has every local day, including the two the clock changes', () => {

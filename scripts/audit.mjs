@@ -27,10 +27,11 @@ import { readFile } from 'node:fs/promises';
 
 import { FAIRNESS_PANEL, auditFor, fairnessFor, tariffName } from '../src/lib/audit.js';
 import { parseCarbonCsv } from '../src/lib/carbon.js';
+import { compassZones, parseCompassCsv } from '../src/lib/compass.js';
 import { MeterError, parseMeterCsv } from '../src/lib/meter.js';
 import { describeAnswers, profileFor, profileYear } from '../src/lib/profile.js';
 import { parsePriceCsv } from '../src/lib/series.js';
-import { billFor, dynamicOptionFor, resolveTariffs } from '../src/lib/tariff.js';
+import { billFor, dynamicOptionFor, g14OptionFor, resolveTariffs, zonesFor } from '../src/lib/tariff.js';
 import { localDateKey } from '../src/lib/warsaw.js';
 import { answersFromArgs, pln as plnFormat, whole as wholeFormat } from './lib/answers.mjs';
 
@@ -66,11 +67,12 @@ if (data.operators[operator] === undefined) {
 
 const carbon = parseCarbonCsv(await readFile(new URL('../src/data/carbon-2025.csv', import.meta.url), 'utf8'));
 const priceYear = parsePriceCsv(await readFile(new URL('../src/data/prices-2025.csv', import.meta.url), 'utf8'));
+const compass = parseCompassCsv(await readFile(new URL('../src/data/compass-2025.csv', import.meta.url), 'utf8'));
 const { options, terms } = resolveTariffs(data);
 
 const timeline = profileYear();
-const audit = auditFor({ answers, data, carbon, priceYear, operatorId: operator, phases: phaseKey, targetKwh, meter });
-const fairness = fairnessFor({ data, priceYear, operatorId: operator, phases: phaseKey });
+const audit = auditFor({ answers, data, carbon, priceYear, compass, operatorId: operator, phases: phaseKey, targetKwh, meter });
+const fairness = fairnessFor({ data, priceYear, compass, operatorId: operator, phases: phaseKey });
 const profile = audit.profile;
 
 const months = ['styczeń', 'luty', 'marzec', 'kwiecień', 'maj', 'czerwiec', 'lipiec', 'sierpień', 'wrzesień', 'październik', 'listopad', 'grudzień'];
@@ -106,11 +108,13 @@ console.log('Wszystko brutto, z VAT i akcyzą, przy niezmienionym zużyciu. Kole
 // contract: one is a choice, the other is context, and the two lines under it
 // say which is which.
 const dynamic = dynamicOptionFor(data, { operatorId: operator, group: audit.currentGroup });
-const rows = [...options, ...(dynamic === null ? [] : [dynamic])]
+const g14 = g14OptionFor(data, { operatorId: operator });
+const rows = [...options, ...(dynamic === null ? [] : [dynamic]), ...(g14 === null ? [] : [g14])]
   .map((option) => ({
     option,
     bill: billFor(audit.kwhPerSlot, timeline, option, terms, {
       phases: phaseKey,
+      zones: zonesFor(option, timeline, timeline.slots, compass),
       ...(option.indexEnergy === undefined ? {} : { index: priceYear.values }),
     }),
   }))
@@ -118,21 +122,23 @@ const rows = [...options, ...(dynamic === null ? [] : [dynamic])]
 
 const header = ['Taryfa', 'Energia', 'Sieć', 'Opłaty', 'Stałe', 'Brutto', 'Strefy / indeks'];
 console.log(
-  `${header[0].padEnd(34)}${header[1].padStart(9)}${header[2].padStart(9)}${header[3].padStart(8)}` +
+  `${header[0].padEnd(42)}${header[1].padStart(9)}${header[2].padStart(9)}${header[3].padStart(8)}` +
     `${header[4].padStart(9)}${header[5].padStart(11)}  ${header[6]}`,
 );
 
 for (const { option, bill } of rows) {
   const name = `${option.sellerName.split(' ')[0]} ${tariffName(option)}`;
+  const split = Object.entries(bill.kwhByZone)
+    .sort((a, b) => b[1] - a[1])
+    .map(([zone, kwh]) => `${zone} ${Math.round((kwh / bill.kwh) * 100)}%`)
+    .join(', ');
   const detail =
-    option.indexEnergy === undefined
-      ? Object.entries(bill.kwhByZone)
-          .map(([zone, kwh]) => `${zone} ${Math.round((kwh / bill.kwh) * 100)}%`)
-          .join(', ')
+    option.indexEnergy === undefined || option.zoneSource === 'compass'
+      ? split
       : `indeks ${whole((bill.indexCost / bill.kwh) * 1000)} zł/MWh`;
   const fixed = (bill.standing + bill.capacity + bill.subscription) * (1 + terms.vat);
   console.log(
-    name.padEnd(34) +
+    name.padEnd(42) +
       cell(bill.energy * (1 + terms.vat), 9) +
       cell(bill.distribution * (1 + terms.vat), 9) +
       cell((bill.levies + bill.excise) * (1 + terms.vat), 8) +
@@ -154,7 +160,9 @@ console.log(
 
 if (audit.dynamic !== null) {
   const d = audit.dynamic;
-  const row = audit.rows.find((entry) => entry.option.indexEnergy !== undefined);
+  const row = audit.rows.find(
+    (entry) => entry.option.indexEnergy !== undefined && entry.option.networkGroup === audit.currentGroup,
+  );
   console.log(
     `\nUmowa z ceną dynamiczną (${d.indexLabel} + ${pln(d.markupPlnPerKwh * 100)} gr/kWh netto, sieć ${d.option.networkGroup}): ` +
       `${pln(d.bill.gross)} zł, czyli ${row.delta >= 0 ? '+' : '−'}${pln(Math.abs(row.delta))} zł wobec ${audit.currentGroup}, przy niezmienionych nawykach.`,
@@ -163,6 +171,22 @@ if (audit.dynamic !== null) {
     `  Twoje kWh kupiłbyś na giełdzie po ${whole(d.averageIndexPlnPerMwh)} zł/MWh, rok 2025 średnio po ${whole(d.yearAveragePlnPerMwh)} zł/MWh; ` +
       `${whole(d.kwhAtNegativePrice)} kWh (${((d.kwhAtNegativePrice / d.bill.kwh) * 100).toFixed(1).replace('.', ',')}%) przy cenie ujemnej. ` +
       `Rozliczenie godzinowe zamiast kwadransowego: ${pln(Math.abs(d.resolutionDiff) < 0.005 ? 0 : d.resolutionDiff)} zł.`,
+  );
+}
+
+if (audit.g14 !== null) {
+  const g = audit.g14;
+  const split = g.classes
+    .filter((entry) => entry.share > 0.0005)
+    .map((entry) => `${entry.id} ${(entry.share * 100).toFixed(1).replace('.', ',')}%`)
+    .join(', ');
+  console.log(
+    `\nTa sama umowa z siecią G14dynamic (cztery klasy Energetycznego kompasu): ${pln(g.bill.gross)} zł, ` +
+      `czyli ${g.deltaVsNetworkGroup >= 0 ? '+' : '−'}${pln(Math.abs(g.deltaVsNetworkGroup))} zł wobec sieci ${audit.currentGroup}.`,
+  );
+  console.log(
+    `  Twoje kWh trafiły w: ${split}. Klasa S3 (zalecane oszczędzanie) to ${(g.shareAbove * 100).toFixed(1).replace('.', ',')}% zużycia ` +
+      'i stawka 0,3881 zł/kWh netto, S4 (wymagane ograniczenie) 2,3756 zł/kWh — dlatego ta grupa płaci za godzinę, nie za dobę.',
   );
 }
 
@@ -175,7 +199,7 @@ for (const row of fairness.rows) {
       ? `nikomu nie szkodzi, ${row.better} z ${fairness.panelSize} płaci mniej`
       : `${row.better} z ${fairness.panelSize} płaci mniej, ${row.worse} więcej: ` +
         row.hurts.map((hurt) => `${hurt.name} +${pln(hurt.extra)} zł`).join(', ');
-  console.log(`  ${name.padEnd(32)}${verdict}`);
+  console.log(`  ${name.padEnd(38)}${verdict}`);
 }
 
 if (audit.co2 !== null) {

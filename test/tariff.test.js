@@ -35,7 +35,18 @@ test('every tariff names its source, its decision and the period it is valid for
     assert.ok(operator.source.startsWith('https://'), `operator ${id} has no source URL`);
     assert.ok(operator.decision.length > 10, `operator ${id} has no decision number`);
     for (const [group, entry] of Object.entries(operator.groups)) {
-      assert.ok(entry.schedule.length > 0, `operator ${id} ${group} has no zone schedule`);
+      // A group either says where its zones are on the clock, or names the
+      // compass as the thing that decides them — and then prices all four of
+      // its classes, because a missing one is a bill with a hole in it.
+      if (entry.zoneSource === 'compass') {
+        assert.deepEqual(
+          Object.keys(entry.distributionPlnPerKwh).sort(),
+          ['S1', 'S2', 'S3', 'S4'],
+          `operator ${id} ${group} does not price every compass class`,
+        );
+      } else {
+        assert.ok(entry.schedule.length > 0, `operator ${id} ${group} has no zone schedule`);
+      }
     }
   }
 

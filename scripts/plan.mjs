@@ -23,6 +23,7 @@ import { readFile } from 'node:fs/promises';
 
 import { auditFor, tariffName } from '../src/lib/audit.js';
 import { parseCarbonCsv } from '../src/lib/carbon.js';
+import { parseCompassCsv } from '../src/lib/compass.js';
 import { billPlanYear } from '../src/lib/plan-year.js';
 import { parsePriceCsv } from '../src/lib/series.js';
 import { describeAnswers, profileYear } from '../src/lib/profile.js';
@@ -42,6 +43,7 @@ if (data.operators[operator] === undefined) {
 
 const prices = parsePriceCsv(await readFile(new URL('../src/data/prices-2025.csv', import.meta.url), 'utf8'));
 const carbon = parseCarbonCsv(await readFile(new URL('../src/data/carbon-2025.csv', import.meta.url), 'utf8'));
+const compass = parseCompassCsv(await readFile(new URL('../src/data/compass-2025.csv', import.meta.url), 'utf8'));
 const timeline = profileYear();
 const { options, terms } = resolveTariffs(data);
 
@@ -54,9 +56,9 @@ const kg = (value) => `${value >= 100 ? whole(value) : value.toFixed(1).replace(
 const trade = planYearTradeoff({ answers, prices, carbon, timeline, fuseKw });
 const plan = trade.cheapest;
 const totalCycles = plan.loads.reduce((sum, load) => sum + load.cycles, 0);
-const audit = auditFor({ answers, data, priceYear: prices, operatorId: operator, currentGroup: 'G11', phases, timeline });
+const audit = auditFor({ answers, data, priceYear: prices, compass, operatorId: operator, currentGroup: 'G11', phases, timeline });
 const mine = audit.rows.map((row) => row.option);
-const rows = billPlanYear({ plan, options: mine, terms, timeline, phases, index: prices.values });
+const rows = billPlanYear({ plan, options: mine, terms, timeline, phases, index: prices.values, compass });
 
 console.log(`Plan na rok ${localDateKey(timeline.startUtc).slice(0, 4)}, ceny PSE co kwadrans, ${plan.days} dni.`);
 console.log(describeAnswers(answers));
@@ -95,10 +97,12 @@ console.log(`${'Taryfa'.padEnd(34)}${'Bez planu'.padStart(11)}${'Z planem'.padSt
 for (const row of [...rows].sort((a, b) => a.planned - b.planned)) {
   const name = `${tariffName(row.option)}${row.option.indexEnergy === undefined ? '' : ''}`;
   const saving = Math.abs(row.saving) < 0.005 ? 0 : row.saving;
-  console.log(name.padEnd(34) + pln(row.naive).padStart(11) + pln(row.planned).padStart(11) + pln(saving).padStart(11));
+  console.log(name.padEnd(38) + pln(row.naive).padStart(11) + pln(row.planned).padStart(11) + pln(saving).padStart(11));
 }
 
-const dynamic = rows.find((row) => row.option.indexEnergy !== undefined);
+const dynamic = rows.find(
+  (row) => row.option.indexEnergy !== undefined && row.option.networkGroup === audit.currentGroup,
+);
 
 // The whole bill, not just the flexible part: the audit prices the household at
 // unchanged habits, and the plan's saving on the same tariff is exactly what
@@ -135,6 +139,19 @@ if (dynamic !== undefined && audit.dynamic !== null) {
       ? `Po przesunięciu umowa dynamiczna jest więc wciąż o ${pln(after)} zł droższa od ${audit.currentGroup}: ` +
           'samo pranie i zmywarka nie płacą za tę umowę w tym gospodarstwie.'
       : `Po przesunięciu umowa dynamiczna jest o ${pln(-after)} zł tańsza od ${audit.currentGroup}.`,
+  );
+}
+
+// The compass row: the same plan, priced on a network charge that follows the
+// system operator's recommendation instead of the clock. It is solved on the
+// exchange price, so this number is what the plan is worth *without* chasing
+// the compass — the honest floor for a G14dynamic household.
+const g14 = rows.find((row) => row.option.zoneSource === 'compass');
+if (g14 !== undefined) {
+  console.log(
+    `\nNa sieci G14dynamic (kompas PSE) ten sam plan jest wart ${pln(g14.saving)} zł. ` +
+      'Plan idzie za ceną giełdową, nie za klasą kompasu, więc to dolna granica: godziny S3 kosztują ' +
+      '0,3881 zł/kWh netto i plan ich nie unika z definicji.',
   );
 }
 

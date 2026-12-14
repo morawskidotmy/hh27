@@ -341,14 +341,15 @@ function cycleOn(d, cycles, days) {
  * @param {{startUtc: number, stepMinutes: number, slots?: number}} input.timeline
  * @param {'singlePhase'|'threePhase'} [input.phases]
  * @param {number[] | null} [input.index] the price year, for a dynamic option
+ * @param {{startUtc: number, values: number[]} | null} [input.compass] the compass year, for a G14dynamic option
  * @returns {{option: import('./tariff.js').TariffOption, naive: number, planned: number, saving: number}[]}
  */
-export function billPlanYear({ plan, options, terms, timeline, phases = 'singlePhase', index = null }) {
+export function billPlanYear({ plan, options, terms, timeline, phases = 'singlePhase', index = null, compass = null }) {
   const slots = plan.naive.kwhPerSlot.length;
   return options.map((option) => {
     const settings = {
       phases,
-      zones: zonesFor(option, timeline, slots),
+      zones: zonesFor(option, timeline, slots, compass),
       ...(option.indexEnergy === undefined ? {} : { index }),
     };
     if (option.indexEnergy !== undefined && index === null) {
