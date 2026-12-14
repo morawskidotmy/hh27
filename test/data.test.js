@@ -14,14 +14,14 @@ const STEP_MS = series.stepMinutes * 60_000;
 test('the bundled year covers 2025 completely', () => {
   assert.equal(series.stepMinutes, 15);
   assert.equal(series.startUtc, utcFromLocal('2025-01-01', '00:00'));
-  assert.equal(series.prices.length, 35_040);
+  assert.equal(series.values.length, 35_040);
   assert.equal(instantOfSlot(series, 35_040), utcFromLocal('2026-01-01', '00:00'));
   assert.equal(series.meta.filled, '0', 'the file should need no filling');
 });
 
 test('every local day is present once, with the slots that day really has', () => {
   const perDay = new Map();
-  for (let i = 0; i < series.prices.length; i++) {
+  for (let i = 0; i < series.values.length; i++) {
     const key = localDateKey(instantOfSlot(series, i));
     perDay.set(key, (perDay.get(key) ?? 0) + 1);
   }
@@ -43,7 +43,7 @@ test('every local day is present once, with the slots that day really has', () =
 
 test('the timeline has no gap and no repeated instant', () => {
   let previous = instantOfSlot(series, 0) - STEP_MS;
-  for (let i = 0; i < series.prices.length; i++) {
+  for (let i = 0; i < series.values.length; i++) {
     const instant = instantOfSlot(series, i);
     assert.equal(instant - previous, STEP_MS, `slot ${i} is not one step after the previous`);
     previous = instant;
@@ -57,8 +57,8 @@ test('the file records where it came from and when', () => {
 });
 
 test('prices are real numbers in the band the market has actually traded in', () => {
-  for (let i = 0; i < series.prices.length; i++) {
-    const price = series.prices[i];
+  for (let i = 0; i < series.values.length; i++) {
+    const price = series.values[i];
     assert.ok(Number.isFinite(price), `slot ${i} is not a number`);
     assert.ok(price > -1000 && price < 3000, `slot ${i} is ${price} PLN/MWh`);
   }
@@ -71,8 +71,8 @@ test('the year keeps the extremes and the average PSE published', () => {
   let maxSlot = -1;
   let sum = 0;
 
-  for (let i = 0; i < series.prices.length; i++) {
-    const price = series.prices[i];
+  for (let i = 0; i < series.values.length; i++) {
+    const price = series.values[i];
     sum += price;
     if (price < min) {
       min = price;
@@ -91,18 +91,18 @@ test('the year keeps the extremes and the average PSE published', () => {
   assert.equal(localDateKey(instantOfSlot(series, maxSlot)), '2025-06-02');
   assert.equal(localClock(instantOfSlot(series, maxSlot)), '20:00');
 
-  const mean = sum / series.prices.length;
+  const mean = sum / series.values.length;
   assert.ok(Math.abs(mean - 441.87) < 0.01, `mean was ${mean}`);
 });
 
 test('the first day of 2025 is the negative day the concept quotes', () => {
-  const firstDay = series.prices.slice(0, 96);
+  const firstDay = series.values.slice(0, 96);
   assert.equal(Math.min(...firstDay), -282.14);
   assert.equal(Math.max(...firstDay), 59.24);
 });
 
 test('negative prices are common enough to be the product, not an anecdote', () => {
-  const negative = series.prices.filter((p) => p < 0).length;
+  const negative = series.values.filter((p) => p < 0).length;
   assert.ok(negative > 1000, `only ${negative} negative slots`);
-  assert.ok(negative < series.prices.length / 10, `${negative} negative slots is implausible`);
+  assert.ok(negative < series.values.length / 10, `${negative} negative slots is implausible`);
 });
