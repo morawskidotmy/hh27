@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 import { instantOfSlot, parsePriceCsv } from '../src/lib/series.js';
+import { parseLoadCsv } from '../src/lib/load.js';
 import { localClock, localDateKey, utcFromLocal } from '../src/lib/warsaw.js';
 
 const series = parsePriceCsv(
   await readFile(new URL('../src/data/prices-2025.csv', import.meta.url), 'utf8'),
 );
+
+const load = parseLoadCsv(await readFile(new URL('../src/data/load-2025.csv', import.meta.url), 'utf8'));
 
 const STEP_MS = series.stepMinutes * 60_000;
 
@@ -105,4 +108,88 @@ test('negative prices are common enough to be the product, not an anecdote', () 
   const negative = series.values.filter((p) => p < 0).length;
   assert.ok(negative > 1000, `only ${negative} negative slots`);
   assert.ok(negative < series.values.length / 10, `${negative} negative slots is implausible`);
+});
+
+test('the load year sits on the price timeline, slot for slot', () => {
+  assert.equal(load.stepMinutes, 15);
+  assert.equal(load.startUtc, series.startUtc, 'both series must start at the same instant');
+  assert.equal(load.values.length, series.values.length);
+  assert.equal(load.meta.filled, '0', 'the file should need no filling');
+  assert.match(load.meta.sourceUrl, /^https:\/\/api\.raporty\.pse\.pl\/api\/kse-load$/);
+  assert.equal(load.meta.period, '2025-01-01 00:00 .. 2026-01-01 00:00 local');
+});
+
+test('the load year has every local day, including the two the clock changes', () => {
+  const perDay = new Map();
+  for (let i = 0; i < load.values.length; i++) {
+    const key = localDateKey(instantOfSlot(load, i));
+    perDay.set(key, (perDay.get(key) ?? 0) + 1);
+  }
+
+  assert.equal(perDay.size, 365);
+  assert.equal(perDay.get('2025-03-30'), 92);
+  assert.equal(perDay.get('2025-10-26'), 100);
+
+  const wrong = [...perDay.entries()].filter(
+    ([key, n]) => n !== 96 && key !== '2025-03-30' && key !== '2025-10-26',
+  );
+  assert.deepEqual(wrong, []);
+});
+
+test('load stays in the band a national system can run in, and cannot jump', () => {
+  for (let i = 0; i < load.values.length; i++) {
+    const mw = load.values[i];
+    assert.ok(mw > 8000 && mw < 30000, `slot ${i} is ${mw} MW`);
+    // A quarter-hour is too short for the Polish system to lose or gain 3 GW.
+    // A value twice its neighbour would mean the row was placed in the wrong slot.
+    if (i > 0) {
+      const jump = Math.abs(mw - load.values[i - 1]);
+      assert.ok(jump < 3000, `slot ${i} jumps ${jump.toFixed(0)} MW in one quarter-hour`);
+    }
+  }
+});
+
+test('the load year keeps the extremes, the average and the evening peak', () => {
+  let min = Infinity;
+  let max = -Infinity;
+  let minSlot = -1;
+  let maxSlot = -1;
+  let sum = 0;
+  const byHour = Array.from({ length: 24 }, () => ({ sum: 0, n: 0 }));
+
+  for (let i = 0; i < load.values.length; i++) {
+    const mw = load.values[i];
+    sum += mw;
+    if (mw < min) {
+      min = mw;
+      minSlot = i;
+    }
+    if (mw > max) {
+      max = mw;
+      maxSlot = i;
+    }
+    const hour = Number(localClock(instantOfSlot(load, i)).slice(0, 2));
+    byHour[hour].sum += mw;
+    byHour[hour].n++;
+  }
+
+  assert.equal(min, 10463.96);
+  assert.equal(localDateKey(instantOfSlot(load, minSlot)), '2025-04-21');
+  assert.equal(localClock(instantOfSlot(load, minSlot)), '05:45');
+  assert.equal(max, 26134.96);
+  assert.equal(localDateKey(instantOfSlot(load, maxSlot)), '2025-11-24');
+  assert.equal(localClock(instantOfSlot(load, maxSlot)), '12:00');
+
+  const mean = sum / load.values.length;
+  assert.ok(Math.abs(mean - 18074.65) < 0.01, `mean was ${mean}`);
+
+  // The scale view divides a shift by this curve, so the shape is the point:
+  // the evening is several gigawatts above the small hours.
+  const hourMean = (hours) => {
+    const picked = hours.map((h) => byHour[h]);
+    return picked.reduce((a, b) => a + b.sum, 0) / picked.reduce((a, b) => a + b.n, 0);
+  };
+  const evening = hourMean([18, 19, 20]);
+  const night = hourMean([2, 3, 4]);
+  assert.ok(evening - night > 4000, `evening ${evening.toFixed(0)} MW vs night ${night.toFixed(0)} MW`);
 });
