@@ -182,6 +182,14 @@ they part.
 
 ## Open questions
 
+- The live generation mix for 2026 carries two series the bundled carbon year never saw:
+  `wind_offshore` (Poland's first offshore farm) and `battery` / `battery_consumption` (grid
+  storage, signed). A 2026 carbon year needs a factor for each — 12 g/kWh for offshore wind on
+  the IPCC's wind median, 0 for battery discharge with the charging slot excluded, the way pumped
+  storage is already treated — because `carbonIntensity` refuses an unknown series rather than
+  skipping it, so the refresh fails loudly until then. Found by reading the 2026 mix while
+  checking what a day of carbon would cost.
+
 - The rules contradict themselves on the registration date (28 December on the theme page,
   9 November 2025 in the rules). Not blocking, but confirm by email before the deadline.
 - How the 2027 tariffs will look. Everything is dated so a January update is mechanical.
