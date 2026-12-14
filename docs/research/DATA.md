@@ -34,9 +34,13 @@ The bundled day `src/data/day-2026-12-13.json` is this endpoint, unmodified exce
 rounding to 2 decimals: min 424.21, max 2 078.71, mean 989.77. Since the plan screen draws a
 carbon curve beside the price and a slider trades one against the other, the file also carries
 that day's **grid carbon intensity** — 96 values, 616.99 to 804.39 g CO₂eq/kWh, mean 723.82 —
-computed from the same energy-charts response and the same factors as the year in §3, and
-written by `npm run fetch:day -- --date 2026-12-13`. One day is one request, so the file is
-2.5 kB and can be refreshed whenever the demo wants a current day.
+computed from the same energy-charts response and the same factors as the year in §3. It also
+carries that day's **Energetyczny Kompas** — 96 classes, the zone schedule of G14dynamic, read
+from `pdgsz` with `is_active eq true` by the same reader the page uses for tomorrow, so the
+offline sample day is priced on the tariff the report recommends. All of it is written by
+`npm run fetch:day -- --date 2026-12-13`, which refuses a date whose compass is not published
+yet rather than writing a day the card cannot price. The file is 3.2 kB and can be refreshed
+whenever the demo wants a current day.
 
 ### The bundled year, `src/data/prices-2025.csv`
 

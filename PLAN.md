@@ -52,7 +52,7 @@ npm run plan -- --building house --heating heatPump --hot-water heatPump --car e
 npm run audit -- --kwh 6000 --phases three
 npm run verify:data   # re-fetch 9 days from PSE (4 price, 5 load), compare to the last decimal
 npm run fetch:carbon  # rebuild the carbon year from one request, about three seconds
-npm run fetch:day     # rebuild the bundled day: PSE prices and its carbon, one request
+npm run fetch:day     # rebuild the bundled day: PSE prices, its compass and its carbon
 npm run fetch:compass # rebuild the compass year: the class of every hour, about two minutes
 npm run tomorrow      # tomorrow's curve and compass, the tariff the card picks, and the plan
 npm run tomorrow -- --tariff tauron-g12w   # the same day on any of the five offers

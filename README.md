@@ -49,7 +49,7 @@ regenerate and check them:
 npm run fetch:prices -- --year 2025   # a year of PSE prices, about 90 seconds
 npm run fetch:load -- --year 2025     # a year of national load, the same shape
 npm run fetch:carbon -- --year 2025   # a year of grid carbon intensity, one request
-npm run fetch:day -- --date 2026-12-13  # one day of prices and its carbon intensity
+npm run fetch:day -- --date 2026-12-13  # one day of prices, compass classes and carbon
 npm run fetch:compass -- --year 2025     # the compass year, 365 requests, about two minutes
 npm run verify:data                   # re-fetch 9 days and compare to the last decimal
 ```
