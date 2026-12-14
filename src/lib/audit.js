@@ -23,7 +23,7 @@
  * bundled tariff table and the bundled carbon series. No network, no clock.
  */
 
-import { money } from './format.js';
+import { money, num } from './format.js';
 import { kwhByClass } from './compass.js';
 import { measuredProfile, meterYear } from './meter.js';
 import { hourlyAveraged, priceStats } from './prices.js';
@@ -148,6 +148,8 @@ function indexOf(priceYear, timeline) {
  * @property {{operatorName: string, option: import('./tariff.js').TariffOption, bill: import('./tariff.js').Bill}[]} elsewhere
  * @property {string} headline      the one sentence the report leads with
  * @property {string} subline       the two bills behind it
+ * @property {Verdict} verdict      the same sentence split for the screen: label, figure, caption
+ * @property {string} pvNote        what the numbers leave out when panels are installed, else ""
  * @property {{kg: number, gPerKwh: number, method: string} | null} co2
  * @property {DynamicView | null} dynamic  the dynamic contract, when an index year was passed
  * @property {CompassView | null} g14      the same cennik on G14dynamic, when a compass year was passed
@@ -516,14 +518,28 @@ const CARBON_METHOD = [
 ].join(' ');
 
 /**
- * The one sentence the report leads with, and the two bills behind it.
+ * The figure the report leads with, split into the three lines the page stacks:
+ * what the number is, the number itself, and what it compares. The sentence
+ * stays whole for the terminal; on screen the reader has to find the figure
+ * first, and a figure inside a six-line sentence is the one thing they cannot.
+ *
+ * @typedef {object} Verdict
+ * @property {string} label    a short noun phrase above the figure
+ * @property {string} amount   the figure with its unit, without a sign
+ * @property {string} caption  what it compares, without a final full stop
+ * @property {boolean} saving  true when the figure is money the household keeps
+ */
+
+/**
+ * The one sentence the report leads with, the two bills behind it, and that
+ * sentence split for the screen.
  *
  * @param {object} input
  * @param {AuditRow} input.best
  * @param {AuditRow} input.current
  * @param {number} input.saving
  * @param {ReturnType<typeof profileFor>} input.profile
- * @returns {{headline: string, subline: string}}
+ * @returns {{headline: string, subline: string, verdict: Verdict, pvNote: string}}
  */
 function sentenceFor({ best, current, saving, profile }) {
   const today = tariffName(current.option);
@@ -532,20 +548,34 @@ function sentenceFor({ best, current, saving, profile }) {
     best.option.indexEnergy === undefined ? tariffName(best.option) : `umowie z ceną dynamiczną (sieć ${best.option.networkGroup})`;
   const annual = money(current.bill.gross);
   const after = money(best.bill.gross);
-  const pv =
+  const pvNote =
     profile.pvUsedKwh > 0
-      ? ` Liczby dotyczą tylko energii pobranej z sieci (${Math.round(profile.pvUsedKwh)} kWh z paneli zostaje w domu).`
+      ? `Liczby dotyczą tylko energii pobranej z sieci (${num(Math.round(profile.pvUsedKwh))} kWh z paneli zostaje w domu).`
       : '';
 
   if (saving < 0.01) {
     return {
       headline: `${today} jest najtańszą taryfą dla Twojego zużycia.`,
-      subline: `${annual} brutto w roku, przy niezmienionym zużyciu.${pv}`,
+      subline: `${annual} brutto w roku, przy niezmienionym zużyciu.`,
+      verdict: {
+        label: 'Twój rachunek w roku',
+        amount: annual,
+        caption: `na ${today} — najtaniej z porównanych taryf`,
+        saving: false,
+      },
+      pvNote,
     };
   }
 
   return {
     headline: `Na ${target} zapłacisz o ${money(saving)} mniej niż dziś na ${today}, przy niezmienionym zużyciu.`,
-    subline: `${annual} → ${after} brutto w roku.${pv}`,
+    subline: `${annual} → ${after} brutto w roku.`,
+    verdict: {
+      label: 'Oszczędzasz w roku',
+      amount: money(saving),
+      caption: `na ${target} zamiast ${today}`,
+      saving: true,
+    },
+    pvNote,
   };
 }

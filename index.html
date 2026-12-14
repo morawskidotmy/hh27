@@ -18,33 +18,35 @@
         <p class="lede">
           Ten sam dom może zapłacić za prąd o kilkadziesiąt, a czasem kilkaset złotych więcej albo
           mniej w roku. Zależy to od taryfy i od tego, <em>kiedy</em> włącza się pralkę. Ten raport
-          liczy jedno i drugie na prawdziwym roku cen energii.
+          liczy jedno i drugie.
         </p>
       </header>
 
       <div class="layout">
         <section class="card" id="report-card" aria-labelledby="report-title" aria-busy="true">
           <h2 id="report-title">Raport roku</h2>
+          <p class="verdict-label" id="verdict-label"></p>
           <p class="headline" id="headline">Liczę Twój rok…</p>
           <p class="headline-note" id="subline"></p>
           <p class="assumption" id="assumption">przy niezmienionym zużyciu</p>
           <p class="household" id="household"></p>
+          <p class="fineprint" id="headline-pv" hidden></p>
 
           <div id="report-stats" class="stats"></div>
 
-          <table class="plan tariffs" id="tariffs">
+          <table class="plan tariffs" id="tariffs" role="table">
             <caption id="tariff-caption">
               Brutto w roku, przy niezmienionym zużyciu
             </caption>
-            <thead>
-              <tr>
-                <th scope="col">Taryfa</th>
-                <th scope="col" class="col-number">Rok</th>
-                <th scope="col" class="col-number col-diff">Różnica</th>
-                <th scope="col" class="col-zones">Strefy</th>
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader">Taryfa</th>
+                <th scope="col" role="columnheader" class="col-number">Rok</th>
+                <th scope="col" role="columnheader" class="col-number col-diff">Różnica</th>
+                <th scope="col" role="columnheader" class="col-zones">Strefy</th>
               </tr>
             </thead>
-            <tbody id="tariff-rows"></tbody>
+            <tbody id="tariff-rows" role="rowgroup"></tbody>
           </table>
           <p class="fineprint" id="elsewhere"></p>
 

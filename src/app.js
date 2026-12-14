@@ -445,8 +445,12 @@ function update() {
 }
 
 function renderReport(audit) {
-  el('headline').textContent = audit.headline;
-  el('subline').textContent = audit.subline;
+  el('verdict-label').textContent = audit.verdict.label;
+  el('headline').textContent = audit.verdict.amount;
+  el('headline').classList.toggle('saving', audit.verdict.saving);
+  el('subline').textContent = audit.verdict.caption;
+  el('headline-pv').textContent = audit.pvNote;
+  el('headline-pv').hidden = audit.pvNote === '';
   el('assumption').textContent =
     `przy niezmienionym zużyciu · taryfy ${state.data.validFrom.slice(0, 4)} · profil na roku ` +
     `${localDateKey(state.timeline.startUtc).slice(0, 4)}` +
@@ -458,6 +462,14 @@ function renderReport(audit) {
     audit.profile.pvUsedKwh > 0
       ? `, ${num(Math.round(audit.profile.pvUsedKwh))} kWh z paneli zużyte na miejscu`
       : '';
+  // Two bills and the two facts behind them: how much electricity it is, and
+  // what it emits. The difference is the verdict above, so it is not a card.
+  // When the household is already on the cheapest offer the second card would
+  // print the same bill twice, so it names the next offer instead.
+  const second = audit.saving > 0.01 ? audit.best : audit.rows[1] ?? audit.best;
+  const secondLabel = audit.saving > 0.01 ? 'Najtaniej' : 'Następna';
+  const secondNote =
+    audit.saving > 0.01 ? 'brutto w roku' : `+${money(second.bill.gross - audit.current.bill.gross)} w roku`;
   el('report-stats').innerHTML = `
     <div class="stat">
       <span class="stat-label">Dziś: <span class="keep-case">${audit.currentGroup}</span></span>
@@ -465,28 +477,32 @@ function renderReport(audit) {
       <span class="stat-note">brutto w roku</span>
     </div>
     <div class="stat stat-accent">
-      <span class="stat-label">Najtaniej: <span class="keep-case">${tariffName(audit.best.option)}</span></span>
-      <strong>${money(audit.best.bill.gross)}</strong>
-      <span class="stat-note">brutto w roku</span>
-    </div>
-    <div class="stat">
-      <span class="stat-label">Różnica</span>
-      <strong class="${audit.saving > 0 ? 'saving' : ''}">${audit.saving > 0 ? `−${money(audit.saving)}` : '0 zł'}</strong>
-      <span class="stat-note">${audit.saving > 0 ? 'w rok, bez zmiany nawyków' : 'to już Twoja taryfa'}</span>
+      <span class="stat-label">${secondLabel}: <span class="keep-case">${tariffName(second.option)}</span></span>
+      <strong>${money(second.bill.gross)}</strong>
+      <span class="stat-note">${secondNote}</span>
     </div>
     <div class="stat">
       <span class="stat-label">Zużycie</span>
       <strong>${kwh(audit.annualKwh)}</strong>
       <span class="stat-note">${audit.profile.measured === undefined ? 'z sieci w roku' : 'z licznika w roku'}${pv}</span>
-    </div>
+    </div>${
+      audit.co2 === null
+        ? ''
+        : `
+    <div class="stat">
+      <span class="stat-label">CO₂ z sieci</span>
+      <strong>${num(Math.round(audit.co2.kg))} kg</strong>
+      <span class="stat-note">szacunek na rok</span>
+    </div>`
+    }
   `;
 
   el('tariff-rows').innerHTML = audit.rows
     .map((row) => {
       const badge = row.isCurrent
-        ? '<em class="badge">Twoja</em>'
+        ? ' <em class="badge">Twoja</em>'
         : row.isBest
-          ? '<em class="badge badge-best">najtaniej</em>'
+          ? ' <em class="badge badge-best">najtaniej</em>'
           : '';
       const delta =
         row.delta === 0 ? '—' : row.delta < 0 ? `−${money(-row.delta)}` : `+${money(row.delta)}`;
@@ -503,11 +519,11 @@ function renderReport(audit) {
           ? split
           : `indeks ${zlPerMwh((row.bill.indexCost / row.bill.kwh) * 1000)}`;
 
-      return `<tr class="${row.isCurrent ? 'row-current' : ''}">
-        <th scope="row">${tariffName(row.option)}${badge}</th>
-        <td class="col-number">${money(row.bill.gross)}</td>
-        <td class="col-number ${row.delta < 0 ? 'saving' : ''}">${delta}</td>
-        <td class="col-zones">${detail}</td>
+      return `<tr class="${row.isCurrent ? 'row-current' : ''}" role="row">
+        <th scope="row" role="rowheader">${tariffName(row.option)}${badge}</th>
+        <td class="col-number" role="cell"><span class="cell-label">rok</span>${money(row.bill.gross)}</td>
+        <td class="col-number ${row.delta < 0 ? 'saving' : ''}" role="cell"><span class="cell-label">różnica</span>${delta}</td>
+        <td class="col-zones" role="cell">${detail}</td>
       </tr>`;
     })
     .join('');
@@ -525,7 +541,8 @@ function renderReport(audit) {
     el('co2').hidden = true;
   } else {
     el('co2').hidden = false;
-    el('co2-summary').textContent = `CO₂ z sieci: ${num(Math.round(audit.co2.kg))} kg w roku — szacunek`;
+    // The kilograms are a card above; this block is the method behind them.
+    el('co2-summary').textContent = 'Jak policzyłem CO₂';
     el('co2-body').innerHTML = `
       <p>${num(Math.round(audit.co2.gPerKwh))} g CO₂eq na każdą kWh pobraną z sieci, średnio w roku.</p>
       <p>${audit.co2.method}</p>
@@ -549,10 +566,11 @@ function renderReport(audit) {
  * @param {ReturnType<typeof auditFor>} audit
  */
 function renderLiveResult(audit) {
-  const best = `<strong class="keep-case">${tariffName(audit.best.option)}</strong>`;
-  const worth =
-    audit.saving > 0 ? `<span class="saving">−${money(audit.saving)} w roku</span>` : '<span>Twoja taryfa</span>';
-  el('live-result').innerHTML = `<span>Najtaniej: ${best}</span>${worth}`;
+  const name = `<span class="keep-case">${tariffName(audit.best.option)}</span>`;
+  el('live-result').innerHTML =
+    audit.saving > 0
+      ? `<strong class="saving">−${money(audit.saving)} w roku</strong><span>na ${name}</span>`
+      : `<strong>${name}</strong><span>to najtańsza taryfa</span>`;
 }
 
 /**

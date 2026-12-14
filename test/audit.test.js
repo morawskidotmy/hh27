@@ -65,6 +65,35 @@ test('the headline is the documented saving, at unchanged consumption', () => {
   assert.equal(flat(audit.subline), '3 336,44 zł → 3 218,12 zł brutto w roku.');
 });
 
+test('the verdict is the headline split into a figure a reader can find', () => {
+  // The page stacks the three parts instead of printing the sentence: the
+  // figure has to be the same saving the sentence names, and the caption has to
+  // name both tariffs, or the screen and the terminal would disagree.
+  const flat = (text) => text.replace(/\u00a0/g, ' ');
+  assert.equal(audit.verdict.label, 'Oszczędzasz w roku');
+  assert.equal(flat(audit.verdict.amount), '118,32 zł');
+  assert.equal(audit.verdict.caption, 'na G12w zamiast G11');
+  assert.equal(audit.verdict.saving, true);
+  assert.ok(audit.headline.includes(audit.verdict.amount), 'the sentence carries the same figure');
+  assert.equal(audit.pvNote, '');
+
+  const cheapest = auditFor({ answers: DEFAULT_ANSWERS, data, carbon, currentGroup: 'G12w' });
+  assert.equal(cheapest.verdict.label, 'Twój rachunek w roku');
+  assert.equal(flat(cheapest.verdict.amount), '3 218,12 zł');
+  assert.equal(cheapest.verdict.caption, 'na G12w — najtaniej z porównanych taryf');
+  assert.equal(cheapest.verdict.saving, false);
+});
+
+test('a roof is stated once, outside the sentence, so the figure stays clean', () => {
+  const roofed = auditFor({ answers: { ...DEFAULT_ANSWERS, pvKwp: 6 }, data, carbon });
+  assert.ok(roofed.profile.pvUsedKwh > 0);
+  // The kilowatt-hours carry the same thousands separator the rest of the
+  // report prints, because the note is now its own line under the figure.
+  assert.match(roofed.pvNote, /^Liczby dotyczą tylko energii pobranej z sieci \(1\u00a0112 kWh z paneli zostaje w domu\)\.$/);
+  assert.doesNotMatch(roofed.headline, /paneli/);
+  assert.doesNotMatch(roofed.subline, /paneli/);
+});
+
 test('a household already on the cheapest tariff is told so, not sold a switch', () => {
   const cheapest = auditFor({ answers: DEFAULT_ANSWERS, data, carbon, currentGroup: 'G12w' });
 
