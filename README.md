@@ -195,6 +195,8 @@ prices that year under every tariff of the operator the household is on:
   of the last two weeks of the same day type (a workday, a Saturday, a Sunday or a holiday), times
   a level from a line through the last week's deseasonalised totals. The flat of four's background
   for 13 December is **8,31 kWh** with a 0,57 kW peak at 19:00; the heat-pump house's is 29,29 kWh.
+  With a meter export the same forecast is fitted on the household's own background, and the error
+  it prints is the household's: **7,2%** on the sample against the baseline's 6,3%.
   The card prints the error the model was measured at next to a seasonal-naive baseline's — 0,4%
   against 1,5% for the flat, 2,3% against 5,0% for the house — and says why the baseline wins most
   days on a year that repeats weekly. The method is validated on the only real quarter-hour year in
@@ -217,7 +219,11 @@ prices that year under every tariff of the operator the household is on:
   shorter file keeps its own daily shape and borrows the model's season, normalised to what the
   meter measured. The 90-day sample export the page offers (`npm run sample:meter` rebuilds it)
   moves the flat of four from 2 880 to 2 787 kWh and its G12w saving from 118,32 to **122,71 zł**,
-  because the household in the file already washes in the morning. A file that cannot be read is
+  because the household in the file already washes in the morning. The file also gives the plan its
+  background: `backgroundYear` takes the cycles the plan moves out of the measured year at the hours
+  the meter shows them — the sample's wash at 07:00, its dishwasher at 20:00 — and never below the
+  quietest quarter-hour of the day, so the fuse is checked against the house that was measured. A
+  file that cannot be read is
   one Polish sentence naming the line or the day count — 28 days is the floor — and the report
   keeps the model it had;
 - **eight answers become a year of quarter-hours**: `src/lib/profile.js` builds the 35 040
@@ -249,8 +255,10 @@ it reads the curve PSE published for tomorrow and says which of its two sides is
 back to the bundled day when there is no network. Nor does it plan on the exchange any more: the day
 is priced on the tariff the report recommends, which for most households is the compass one, so the
 classes PSE publishes for tomorrow are part of the card. The consumption year is no longer one of the gaps:
-a household can upload its own export and the report is priced on it, and the day's background is a
-forecast rather than a mean day.
+a household can upload its own export and the report is priced on it, the day's background is a
+forecast rather than a mean day, and with an export that background is the household's own year with
+the plan's cycles taken out where the meter shows them — so the fuse, the forecast's error and the
+year plan's peak are the house that was measured, not the one the answers imply.
 
 ## Layout
 
@@ -269,7 +277,8 @@ src/lib/forecast.js   the background's shape, level and trend, scored against a 
 src/lib/tomorrow.js   the day on the card: PSE's published curve and compass, and which side is a forecast
 src/lib/daytariff.js  the day priced on the tariff the report recommends, and the sentence saying which
 src/lib/dayclock.js   the card day's own clock: hour labels, windows and 92/100-slot days
-src/lib/plan-year.js  365 days of cycles at the usual times and at the planned ones
+src/lib/plan-year.js  365 days of cycles at the usual times and at the planned ones, and the
+                      background the fuse is checked against — the model's, or the meter's own
 src/lib/scale.js      the same plan in a thousand households, on the national load curve
 src/lib/profile.js    the eight questions, and a year of quarter-hours from them
 src/lib/meter.js      a household's own CSV export, read into the same year

@@ -5,10 +5,10 @@ Every item ends with something checkable — a command, a number, or a rendered 
 
 **Next three:** record the five-minute demo against `docs/DEMO.md`, which `npm run demo` has just
 checked figure by figure (human work: the script, the clicks and every number are ready) · register
-the team by 28 December and fill the submission form from `docs/SUBMISSION.md` (human) · give a
-metered household its own background for the year plan's fuse, measured from the meter's quiet hours
-instead of the model's — the open question that still costs a metered household accuracy, and it
-needs a decision about what "quiet" means.
+the team by 28 December and fill the submission form from `docs/SUBMISSION.md` (human) · make the
+demo walk the meter import as well: the page's metered state now has its own background, its own
+forecast error and its own premium (2 562 kWh, the wash at 07:00, 7,2% against the baseline's 6,3%,
+219,14 zł), and only a hand check reads them.
 
 ## Where the project is
 
@@ -38,13 +38,18 @@ window and the chart's grid from the day's own start instant. Every tariff in th
 solved on its own marginal price — the seller's energy price, the operator's network charge of the
 same zone and the levies — so a row says what the best plan on that offer is worth: G12w's own plan
 is **156,65 zł** against the 57,08 the exchange-priced plan was worth, because the exchange is
-cheapest at noon on many days and G12w charges a workday noon at its peak rate. 261 tests pass with
+cheapest at noon on many days and G12w charges a workday noon at its peak rate. A household that
+uploads its meter gets its own background for the fuse, not the model's: `backgroundYear` takes the
+cycles the plan moves out of the measured year at the hours the meter shows them — the wash at
+07:00 and the dishwasher at 20:00 on the bundled sample — and never below the quietest quarter-hour
+of the day, so the year plan's fuse and the day card's forecast are the house the household
+measured. 268 tests pass with
 no install step,
 in a few seconds (the demo's browser walk skips where there is no browser). The page is live at
 <https://morawskidotmy.github.io/hh27/>.
 
 ```bash
-npm test              # 261 tests, node --test
+npm test              # 268 tests, node --test
 npm run dev           # http://localhost:5173
 npm run demo          # rehearse the five-minute demo in a headless browser, figure by figure
 npm run audit         # the default flat of four under every bundled tariff
@@ -302,6 +307,7 @@ they part.
 
 - [x] The day card plans on the recommended tariff — `src/lib/daytariff.js` prices the day with the same `marginalPricesFor` the year plan minimises, on the offer `audit.best` names, and `src/lib/tomorrow.js` reads the day's classes from PSE's `pdgsz` endpoint (the latest publication of each hour, `is_active` only, 23/24/25 hours by the day's own length). On 2026-12-15 the flat of four's card is on Ceny Dynamiczne · sieć G14dynamic with **S3 06:00–18:00** at 0,3881 zł/kWh against 0,0893, and the wash moves to 20:30 for **0,23 zł**; a PGE household on G12w moves its wash to the 13:00–15:00 off-peak for **0,95 zł of 2,01 zł**. The bundled day carries its own classes so the offline card prices the same offer, a missing compass falls back to the exchange with one sentence, and a flat tariff keeps the usual times. `npm run tomorrow -- --tariff <id>` prints any of the five offers, `test/daytariff.test.js` (9 tests) and five new tests in `test/tomorrow.test.js` pin it, and the card was checked in a headless browser at 390 and 1100 px on the live day, the sample day, the offline day and the compass-missing day, with no console errors and no sideways scroll; `npm test` 253 tests
 - [x] Plan every tariff on its own marginal price — `marginalPricesFor` in `src/lib/tariff.js` returns what one more kilowatt-hour costs in each quarter-hour under one tariff (the seller's energy price, the operator's network charge of the same zone, the three levies and the excise, in PLN/MWh), `schedule()` and `planYearFor` take it as `objective`, and `planYearForOptions` solves the year once per candidate tariff and bills each plan on its own tariff. A tariff that charges the same in every hour — G11, and every regulated group that does not follow the market — keeps the exchange-priced plan, because a flat objective gives the search nothing to optimise. The flat of four's **G12w row goes from 57,08 zł to 156,65 zł** and its G12 row from 63,75 to 167,29, because the exchange-priced plan ran the cycles at noon, which G12w charges at its peak rate; the compass row goes from 258,43 to **260,93 zł**, and the smallness is the finding: the exchange is already expensive in the hours PSE marks S3. The rows that cannot move stay put (G11 0,00 zł, the dynamic contract on G11 205,07 zł), and the card's sentence moved into `describePlanYear` so a test prints it. `test/marginal.test.js` (10 tests) pins each tariff's marginal price against `tariffs.json` rather than against the module, checks that no row's own plan is dearer than the exchange-priced one on that row, and pins the card's sentence for a G11 and for a G12w household; the whole table costs about 100 ms for five offers, which is what the deferred card was already spending on two plans.
+- [x] A metered household gets its own background for the fuse — `backgroundYear` in `src/lib/plan-year.js` returns the house the plan cannot move: the model's background from the answers, or — with a meter — the measured year with the cycles the plan moves taken out **where the meter shows the household running them**. The mean local day is a 96-slot shape and each appliance's power shape is matched against it, the car first (18 kWh would otherwise look like the busiest hour for every appliance) and the wash and the dishwasher on what is left; the best start is the household's usual hour for the year. Nothing is taken below the **quietest quarter-hour of its own day**, the always-on load the cycles cannot explain. `planYearFor`, `planYearForOptions` and `planYearTradeOff` take the array, `describePlanYear` names it when a fuse violation is reported, the day card's forecast is fitted on it, and `npm run plan -- --meter` prints it: the sample export reads *pralka zwykle o 07:00, zmywarka zwykle o 20:00* and a background of **2 562 kWh** of the 2 787 the meter measured. On a meter built from a known background and known hours the module gives that background back **exactly** — RMSE 0 for the usual evening, a morning wash and a heat-pump house whose car charges at 23:00 across midnight — and on a flat whose evening is measured 3,5 kW heavier than the model's, the usual evening breaks the 5,75 kW connection in **404 quarter-hours** of the year while the plan keeps **4,31 kW and zero**. The forecast's error becomes the household's own: **7,2%** against the naive baseline's **6,3%** on the sample, where the model's background scores 0,4% on the generated year. `test/background.test.js` (7 tests) builds the meters and checks the recovery, the floor, the car's night, the naive arm reproducing the meter and the fuse reading the array it is given; the page was checked with and without the sample export at 390 and 1100 px, no console errors and no sideways scroll, `npm run demo`'s 41 figures unchanged, and the background costs **6 ms** with a meter.
 
 ## Phase 5 — the submission
 
@@ -358,17 +364,14 @@ they part.
   rather than "najtańszą po planie". Making the card plan on the post-plan winner would mean
   solving the year before the day, which is the report's job, not the card's.
 - The year's carbon comes from the model's cycles even when a meter export is loaded, for the
-  same reason the fuse does: the meter measures the flexible loads too, so adding real cycles on
+  same reason the fuse used to: the meter measures the flexible loads too, so adding real cycles on
   top would count the wash twice. The money is unaffected; the kilograms on the year card are the
   model's.
-
-- The meter import changes the bill and the day view, but the **year plan** still takes its
-  background from the model: a meter measures the flexible loads too, so subtracting them from a
-  measured year and adding real cycles would count the wash twice. The money is unaffected — the
-  plan is priced on the cycles alone — but the fuse check on a metered household uses the model's
-  background. The fix is to measure the background from the meter's own quiet hours, which needs a
-  decision about what "quiet" means.
-
+- The metered background takes each cycle out at **one usual hour per appliance** for the whole
+  year, because a meter of totals cannot say which peak was the wash. A household that moves its
+  wash every week keeps some of it in the background (the quiet floor stops the rest), and a car
+  charged outside its 17:00–07:00 window pulls the detection to the wrong hour inside the window —
+  both overstate the background, which is the safe direction for a fuse but not an exact one.
 - The rules contradict themselves on the registration date (28 December on the theme page,
   9 November 2025 in the rules). Not blocking, but confirm by email before the deadline.
 - How the 2027 tariffs will look. Everything is dated so a January update is mechanical.

@@ -1368,3 +1368,58 @@ each figure under its column name (checked with the accessibility snapshot), but
 sees the units (`06:15–08:15`, `0,67 zł`, `0,64 kg`) without the words above them. The walk needs
 Playwright, which the product does not: `npm test` skips it with the reason and `npm run demo` is
 strict.
+
+## 2026-12-14 — A metered household gets its own background, with the plan's cycles taken out at its own hours
+
+**Decision.** `backgroundYear` in `src/lib/plan-year.js` returns the house the plan cannot move,
+in kWh per slot: from the answers it is the model's background, as before; with a meter it is the
+meter's own year with the cycles the plan moves taken out. The cycles are taken out **where the
+meter shows the household running them**: the mean local day of the measured year is a 96-slot
+shape, and each appliance's own power shape is matched against it, the car first (its charge is the
+largest thing in a year and would otherwise be mistaken for a wash) and the wash and the dishwasher
+on what is left. The start that fits best is the household's usual hour for that appliance, and it
+is the same hour on every day a cycle is due. Nothing is taken below **the quietest quarter-hour of
+its own day** — the always-on load the cycles cannot explain, and the floor that keeps the
+subtraction from inventing a negative house. The year plan's fuse, the day card's forecast and
+`npm run plan -- --meter` all take this one array; `describePlanYear` names it when a fuse violation
+is reported.
+
+**Why the meter has to be used at all.** A meter measures the appliances too, so adding the plan's
+cycles to the measured year counts the wash twice; that is why the background stayed the model's,
+and it is why a metered household's fuse was checked against a house it never lived in. The
+question is only where the cycles already are. The measured year's mean day answers it for the one
+appliance whose shape is unmistakable (a 7,2 kW charge) and for the two whose shapes are nearly the
+same (a 2 kW wash and a 1,8 kW dishwasher) gives the best a meter of totals can: two hours, the
+busiest left in each window. On a meter built from a known background and known hours the module
+gives the background back **exactly** — RMSE 0 to the last decimal, the year to the kWh — for the
+usual evening (19:00/20:00), for a morning wash (08:00/21:00), and for a heat-pump house whose car
+charges at 23:00 across midnight. On the bundled 90-day sample the page now reads the wash at
+07:00 and the dishwasher at 20:00, and the background is 2 562 kWh of the 2 787 the meter measured.
+
+**What it changes.** The flat of four's usual evening on a background measured 3,5 kW heavier than
+the model breaks its 5,75 kW connection in **404 quarter-hours** of the year, and the plan keeps
+**4,31 kW and zero** — the same plan, on a fuse that is now the household's. The forecast's error
+becomes the household's own: 7,2% against the naive baseline's 6,3% on the sample, where the model's
+own background scores 0,4% on the generated year. That is the honest number, and it is the number
+`forecast.js` has promised since it was written.
+
+**Rejected.** *The proportional split above the quiet floor* — the first prototype: it removes the
+cycles' energy from every slot above the day's minimum in proportion to the excess, which is exact
+in the annual total but leaves the appliance's own peak in the background, so the fuse still double
+counts the wash where it matters. *Subtracting at the model's usual times* (19:00/20:00) — it makes
+the naive arm reproduce the meter when the household really does wash then, and leaves a hole at
+19:00 and the real peak at 08:00 when it does not; the bundled sample is exactly that household.
+*Scaling the model's background by the meter's total* — one multiply, but it keeps the model's
+shape and therefore the model's forecast error, and a house whose evenings are heavier than the
+model's still passes a fuse it would not. *Detecting the appliance per day* — the mean day is what
+makes the answer stable; a single Tuesday's cooking is not a habit. *A weather term, a learned
+decomposition* — nothing to check them against at household resolution, and the shape match is
+three lines a reader can follow.
+
+**Cost.** One habit per appliance for the whole year, so a household that washes at a different
+hour every week keeps some of its wash in the background (the floor stops the rest). A charge
+outside the appliance's window — a car plugged in at noon — is left in the background and can pull
+the detection to the wrong hour inside the window, which overstates the background rather than
+understating it. The mean day is computed on the 15-minute timeline, so a 30- or 60-minute export
+is placed at the same resolution the audit uses. The background costs about **6 ms** with a meter
+and nothing without one, which is noise inside the 37 ms an answer change already takes.
