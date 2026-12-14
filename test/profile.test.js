@@ -6,6 +6,7 @@ import {
   DEFAULT_ANSWERS,
   QUESTIONS,
   describeAnswers,
+  describeHousehold,
   dwellingArea,
   normalizeAnswers,
   profileFor,
@@ -206,6 +207,43 @@ test('missing answers fall back to the default household, and duplicates are col
   assert.match(describeAnswers(answers), /2 osoby/);
   assert.match(describeAnswers(DEFAULT_ANSWERS), /4 osoby/);
   assert.match(describeAnswers(DEFAULT_ANSWERS), /bez PV/);
+});
+
+test('the household line names what shapes the number and skips the defaults', () => {
+  assert.equal(
+    describeHousehold(DEFAULT_ANSWERS),
+    '4 osoby · mieszkanie · ciepło systemowe · płyta elektryczna · pralka i zmywarka',
+  );
+
+  // Polish counts the people, not the number: 1 osoba, 2–4 osoby, 5 osób.
+  assert.equal(describeHousehold({ ...DEFAULT_ANSWERS, people: 1 }).split(' · ')[0], '1 osoba');
+  assert.equal(describeHousehold({ ...DEFAULT_ANSWERS, people: 5 }).split(' · ')[0], '5 osób');
+
+  // A second heating system, a car, a roof and a third appliance all appear;
+  // gas cooking and a house without them add nothing.
+  assert.equal(
+    describeHousehold({
+      people: 3,
+      building: 'house',
+      heating: 'heatPump',
+      hotWater: 'electric',
+      cooking: 'gas',
+      appliances: ['washing', 'dishwasher', 'dryer'],
+      car: 'ev',
+      pvKwp: 6,
+    }),
+    '3 osoby · dom · pompa ciepła · woda: bojler elektryczny · pralka, zmywarka i suszarka bębnowa · auto elektryczne · 6 kWp paneli',
+  );
+
+  // Hot water from the same source as the heating is one fact, not two.
+  assert.doesNotMatch(describeHousehold({ ...DEFAULT_ANSWERS, hotWater: 'district' }), /woda/);
+  assert.match(describeHousehold({ ...DEFAULT_ANSWERS, hotWater: 'heatPump' }), /woda: pompa ciepła/);
+  assert.match(describeHousehold({ ...DEFAULT_ANSWERS, car: 'plugin' }), /hybryda plug-in/);
+  assert.doesNotMatch(describeHousehold(DEFAULT_ANSWERS), /auto|paneli/);
+
+  // The caption and the CLI's dump describe the same answers, so neither may
+  // invent one: a household with no appliances says nothing about them.
+  assert.doesNotMatch(describeHousehold({ ...DEFAULT_ANSWERS, appliances: [] }), /pralka|zmywarka/);
 });
 
 test('the dwelling area grows with the household and a house is larger than a flat', () => {
