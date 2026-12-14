@@ -9,8 +9,8 @@ import { backtest, dailyLoads, dayTypeOf, describeBacktest, describeForecast, fo
 import { carbon, kwh, money, num, zlPerMwh, zlPerMwhValue } from './lib/format.js';
 import { parseLoadCsv } from './lib/load.js';
 import { FULL_YEAR_DAYS, MeterError, parseMeterCsv } from './lib/meter.js';
-import { describePlanYear, planYearForOptions } from './lib/plan-year.js';
-import { DEFAULT_ANSWERS, QUESTIONS, describeHousehold, profileFor, profileYear } from './lib/profile.js';
+import { backgroundYear, describePlanYear, planYearForOptions } from './lib/plan-year.js';
+import { DEFAULT_ANSWERS, QUESTIONS, describeHousehold, profileYear } from './lib/profile.js';
 import { SLOT_HOURS, priceStats } from './lib/prices.js';
 import { scaleFor } from './lib/scale.js';
 import { APPLIANCES, NAIVE_TIMES, connectionKw, planDay as solveDayPlan, planFixed } from './lib/schedule.js';
@@ -1073,28 +1073,33 @@ function planDay() {
  *
  * The scheduler needs a background to add its cycles to, and until now it used
  * the year's mean day — a December Sunday checked against a July average. The
- * forecast is fitted on the background year (the answers with the appliances and
- * the car taken out, which is the same year `planYearFor` plans on), on the
- * fortnight of that year ending nearest the plan's date, so the level is the
- * season of the day and not the year.
+ * forecast is fitted on the background year, on the fortnight ending nearest the
+ * plan's date, so the level is the season of the day and not the year.
  *
- * It is built from the answers even when a meter is loaded, for the reason the
- * year plan's fuse is: an export measures the appliances too, so adding the
- * plan's cycles to it would count the wash twice. The card says so.
+ * The background year itself comes from `backgroundYear`: the answers' model,
+ * or — when the household uploaded a meter — the meter's own year with the
+ * cycles the plan moves taken out at the hours the household actually runs
+ * them. The forecast's error is then the household's own, and the fuse is
+ * checked against the house that was measured rather than the one the answers
+ * imply.
  *
  * `dayForecast` is the same forecast on this day's own quarter-hours: a
  * clock-change day has 92 or 100 of them, so the mean local day is sampled
  * through the day's clock and the fuse, the sparkline and the sentence all use
  * the day rather than the mean.
  *
- * @returns {{key: string, days: import('./lib/forecast.js').LoadDay[], dayForecast: ReturnType<typeof forecastForDate>, baselineKw: number[], score: ReturnType<typeof backtest>|null}}
+ * @returns {{key: string, background: ReturnType<typeof backgroundYear>, days: import('./lib/forecast.js').LoadDay[], dayForecast: ReturnType<typeof forecastForDate>, baselineKw: number[], score: ReturnType<typeof backtest>|null}}
  */
 function backgroundForDay() {
-  const key = JSON.stringify([state.answers, state.day.date]);
+  const key = JSON.stringify([state.answers, state.day.date, meterKey()]);
   if (state.background !== null && state.background.key === key) return state.background;
 
-  const profile = profileFor({ ...state.answers, appliances: [], car: 'none' }, state.timeline);
-  const days = dailyLoads(profile.kwhPerSlot, calendarFor(state.timeline));
+  const background = backgroundYear({
+    answers: state.answers,
+    timeline: state.timeline,
+    measured: state.audit?.measuredYear?.kwhPerSlot ?? null,
+  });
+  const days = dailyLoads(background.kwhPerSlot, calendarFor(state.timeline));
   const forecast = forecastForDate(days, planDay());
   // The forecast is a mean local day of 96 quarter-hours; the fuse and the card
   // need the quarter-hours this day actually has, so a clock-change day skips
@@ -1112,12 +1117,22 @@ function backgroundForDay() {
 
   state.background = {
     key,
+    background,
     days,
     dayForecast,
     score: null,
     baselineKw: kwhPerSlot.map((value) => value / SLOT_HOURS),
   };
   return state.background;
+}
+
+/**
+ * Which year the page is pricing, as a cache key: the model, or the file the
+ * reader loaded. A meter changes the background and the plan without changing
+ * the answers, so it has to be part of every key that guards them.
+ */
+function meterKey() {
+  return state.meter === null ? 'model' : `${state.meter.coverage}:${state.meter.firstDate}:${state.meter.lastDate}`;
 }
 
 /**
@@ -1164,11 +1179,19 @@ function forecastSparkline(kwhPerSlot) {
  * reader can see what the model is worth rather than take its word.
  */
 function renderForecast() {
-  const { dayForecast, score } = backgroundForDay();
+  const { dayForecast, score, background } = backgroundForDay();
   const day = planDay();
   const national = state.loadForecast;
   const measured = score === null ? '' : describeBacktest(score, 'tła domu');
   refreshForecastScore();
+  // The hours the meter says this household runs each appliance: the sentence
+  // that makes the metered background checkable against the reader's own week.
+  const usualHours =
+    background.hours === null
+      ? ''
+      : Object.entries(background.hours)
+          .map(([id, at]) => `${APPLIANCES.find((appliance) => appliance.id === id)?.name.toLowerCase() ?? id} o ${at}`)
+          .join(', ');
 
   const anchor = dayForecast.anchorDate;
   const country =
@@ -1202,9 +1225,18 @@ function renderForecast() {
           uczciwe, a nie wygodne.${country}
         </p>
         <p>
-          Tło domu liczę z modelu także wtedy, gdy wgrasz eksport z licznika: licznik mierzy też pralkę,
-          zmywarkę i auto, więc doliczenie ich drugi raz do tła zawyżyłoby szczyt. Rachunek i taryfy
-          w raporcie roku liczy Twój licznik.
+          ${
+            background.source !== 'meter'
+              ? `Tło domu liczę z modelu — z Twojego roku bez pralki, zmywarki i auta. Wgraj eksport
+          z licznika, a tło będzie Twoje: odejmę cykle tam, gdzie naprawdę chodzą, i policzę błąd
+          na Twoich dniach.`
+              : usualHours === ''
+                ? `Tło domu to Twój licznik bez zmian: w pytaniach nie ma pralki, zmywarki ani auta,
+          więc nie ma czego odjąć.`
+                : `Tło domu liczę z Twojego licznika: odjąłem od niego cykle, które plan przenosi, w godzinach,
+          w których zwykle chodzą (${usualHours}), i nigdy poniżej najcichszego kwadransa doby. Rachunek,
+          plan w roku i błąd wyżej są więc Twoje, nie modelu.`
+          }
         </p>
       </div>
     </details>
@@ -1266,7 +1298,9 @@ function renderPlan() {
   el('carbon-note').textContent = trade === null ? dayCopy().carbonNote ?? '' : describeTradeoff(trade, clock.label);
 
   const why = audit.answers.car !== 'none' ? 'auto elektryczne wymaga 11 kW' : audit.answers.building === 'house' ? 'dom, 3×16 A' : 'mieszkanie, 1×25 A';
-  el('fuse').textContent = `Przyłącze ${num(fuseKw)} kW (${why}). Cykle planuję razem z prognozowanym tłem domu pod tabelą.`;
+  el('fuse').textContent =
+    `Przyłącze ${num(fuseKw)} kW (${why}). Cykle planuję razem z ` +
+    (state.meter === null ? 'prognozowanym tłem domu pod tabelą.' : 'tłem domu z Twojego licznika, pod tabelą.');
 
   el('plan-card').hidden = !planned.feasible;
 
@@ -1383,12 +1417,21 @@ function renderPlan() {
  * which is the exchange-priced plan for a flat group.
  */
 function refreshPlanYear() {
-  const key = JSON.stringify([state.answers, state.operatorId, state.currentGroup, state.phases]);
+  const key = JSON.stringify([state.answers, state.operatorId, state.currentGroup, state.phases, meterKey()]);
   if (state.planYear !== null && state.planYearKey === key) return;
 
   el('plan-year').textContent = 'Liczę, ile plan jest wart w całym roku…';
   clearTimeout(planYearTimer);
   planYearTimer = setTimeout(() => {
+    // The fuse is checked against the same background the day card forecasts: the
+    // answers' model, or the household's own year with the plan's cycles taken
+    // out. One array for every row, so a metered household's plan is priced and
+    // constrained by the house it measured.
+    const { kwhPerSlot: background } = backgroundYear({
+      answers: state.answers,
+      timeline: state.timeline,
+      measured: state.audit?.measuredYear?.kwhPerSlot ?? null,
+    });
     const { rows } = planYearForOptions({
       answers: state.answers,
       prices: state.priceYear,
@@ -1397,6 +1440,7 @@ function refreshPlanYear() {
       timeline: state.timeline,
       phases: state.phases,
       compass: state.compass,
+      background,
     });
     const currentOption = state.audit.rows.find((row) => row.isCurrent)?.option;
     const current = rows.find((row) => row.option.id === currentOption?.id) ?? rows[0];
@@ -1409,6 +1453,7 @@ function refreshPlanYear() {
       carbon: state.carbon,
       timeline: state.timeline,
       objective: current.objective,
+      background,
     });
     state.planYear = { plan: current.plan, current, rows, trade };
     state.planYearKey = key;
@@ -1432,6 +1477,7 @@ function renderPlanYear() {
     current,
     premium: audit.dynamic === null ? null : audit.dynamic.bill.gross - audit.current.bill.gross,
     trade,
+    metered: state.meter !== null,
   });
   renderScale();
 }

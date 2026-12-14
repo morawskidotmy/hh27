@@ -72,6 +72,172 @@ export function flexibleLoads(answers) {
 }
 
 /**
+ * The house without the cycles the plan moves, in kWh per slot — what the fuse
+ * has to carry before any wash, dishwasher or car is placed on top.
+ *
+ * From the answers alone this is the model's background: the household's year
+ * with the appliances and the car taken out. When the household uploaded a
+ * meter, the model's background is replaced by the meter's own year with the
+ * same cycles taken out, because the meter measures the appliances too and
+ * adding the plan's cycles to a measured year would count the wash twice.
+ *
+ * **Where the cycles are taken out.** A meter cannot say which peak was the
+ * wash, so the module asks a smaller question: where does this household
+ * usually run each appliance? The mean local day of the measured year is a
+ * 96-slot shape, and each cycle is taken out where its own power shape matches
+ * that day best — the car first, because its charge is the largest thing in the
+ * year, then the wash and the dishwasher on what is left. That is one habit per
+ * appliance for the whole year, which is the honest resolution of a meter that
+ * reports totals: a household that moves its wash every week will have some of
+ * it left in the background, and the floor below keeps that from inventing a
+ * negative house.
+ *
+ * **The floor.** Nothing is taken below the quietest quarter-hour of its own
+ * day. That is the house's always-on load — fridge, standby — and it is the one
+ * number the cycles cannot explain. A day whose cycles are heavier than its
+ * activity keeps its floor and says so through the total, rather than being
+ * pushed below the level the household measured at its quietest.
+ *
+ * @param {object} input
+ * @param {Partial<import('./profile.js').Answers>} input.answers
+ * @param {{startUtc: number, stepMinutes: number, slots?: number}} input.timeline
+ * @param {number[] | null} [input.measured] the household's measured year, kWh per slot
+ * @returns {{kwhPerSlot: number[], source: 'model'|'meter', hours: Record<string, string>|null}}
+ */
+export function backgroundYear({ answers: input, timeline, measured = null }) {
+  const answers = normalizeAnswers(input);
+  if (measured === null) {
+    const house = profileFor({ ...answers, appliances: [], car: 'none' }, timeline);
+    return { kwhPerSlot: house.kwhPerSlot, source: 'model', hours: null };
+  }
+
+  const slots = timeline.slots ?? measured.length;
+  if (measured.length !== slots) throw new Error(`${measured.length} measured slots for ${slots} profile slots`);
+  const calendar = calendarFor(timeline, slots);
+  const loads = flexibleLoads(answers);
+  if (loads.length === 0) return { kwhPerSlot: measured.slice(), source: 'meter', hours: {} };
+
+  const starts = usualStarts(measured, calendar, loads);
+  const background = measured.slice();
+
+  /** @type {[number, number][]} first and one-past-last slot of each local day */
+  const days = [];
+  let dayStart = 0;
+  for (let i = 1; i < slots; i++) {
+    if (calendar.minutes[i] === 0) {
+      days.push([dayStart, i]);
+      dayStart = i;
+    }
+  }
+  days.push([dayStart, slots]);
+
+  // The quietest quarter-hour of a day is the house's always-on load — the one
+  // level the cycles cannot explain — and the subtraction never goes below it.
+  /** @type {number[]} */
+  const floor = new Array(slots);
+  for (const [start, end] of days) {
+    let quiet = Infinity;
+    for (let i = start; i < end; i++) if (measured[i] < quiet) quiet = measured[i];
+    for (let i = start; i < end; i++) floor[i] = quiet;
+  }
+
+  for (let day = 0; day < days.length; day++) {
+    const [start, end] = days[day];
+    for (const load of loads) {
+      if (!cycleOn(day, load.cycles, days.length)) continue;
+      const appliance = APPLIANCES.find((candidate) => candidate.id === load.id);
+      if (appliance === undefined) continue;
+      const shape = loadShape(appliance);
+      const at = slotAtOrAfter(calendar.minutes, start, end, starts[load.id] * 15);
+      if (at >= end) continue;
+      for (let j = 0; j < shape.length; j++) {
+        // A car's night crosses midnight; its tail is clamped by the next day's
+        // own floor, which is why the floor is one array over the year.
+        const index = at + j;
+        if (index >= slots) break;
+        background[index] = Math.max(floor[index], background[index] - shape[j] * SLOT_HOURS);
+      }
+    }
+  }
+
+  const hours = {};
+  for (const load of loads) {
+    const slot = starts[load.id];
+    if (slot === undefined) continue;
+    hours[load.id] = `${String(Math.floor(slot / 4)).padStart(2, '0')}:${String((slot % 4) * 15).padStart(2, '0')}`;
+  }
+  return { kwhPerSlot: background, source: 'meter', hours };
+}
+
+/**
+ * Where the household usually runs each appliance, as a slot of the mean local
+ * day: the start whose power shape matches the measured year's average day
+ * best, taken out of the average before the next appliance is asked.
+ *
+ * The car is asked first because its charge is the largest thing in a year and
+ * would otherwise be mistaken for a wash: with 18 kWh on the clock, the evening
+ * peak of a house that charges at 18:00 looks like the busiest hour for every
+ * appliance. Afterwards the wash and the dishwasher — whose shapes are nearly
+ * the same — land on whatever two hours are left, which is the best a meter of
+ * totals can say about them.
+ *
+ * @param {number[]} measured kWh per slot
+ * @param {import('./calendar.js').Calendar} calendar
+ * @param {{id: string, cycles: number, kwh: number}[]} loads
+ * @returns {Record<string, number>} appliance id → slot of day, 0-95
+ */
+function usualStarts(measured, calendar, loads) {
+  /** @type {number[]} */
+  const mean = new Array(96).fill(0);
+  /** @type {number[]} */
+  const count = new Array(96).fill(0);
+  for (let i = 0; i < measured.length; i++) {
+    const slot = Math.floor(calendar.minutes[i] / 15);
+    mean[slot] += measured[i];
+    count[slot] += 1;
+  }
+  for (let slot = 0; slot < 96; slot++) mean[slot] /= count[slot] || 1;
+
+  const weight = (load) => {
+    const appliance = APPLIANCES.find((candidate) => candidate.id === load.id);
+    return appliance === undefined ? 0 : appliance.kwh * appliance.peakKw;
+  };
+  /** @type {Record<string, number>} */
+  const starts = {};
+  for (const load of [...loads].sort((a, b) => weight(b) - weight(a))) {
+    const appliance = APPLIANCES.find((candidate) => candidate.id === load.id);
+    if (appliance === undefined) continue;
+    const shape = loadShape(appliance);
+    const from = Math.round(minuteOf(appliance.earliest) / 15);
+    const to = Math.round(minuteOf(appliance.latest) / 15);
+
+    // A window that ends before it starts (the car, 17:00 to 07:00) wraps: a run
+    // that starts after `from` may cross midnight, and one that starts before
+    // `to` has to finish by it.
+    const fits = (start) => {
+      if (to > from) return start >= from && start + shape.length <= to;
+      if (start >= from) return start + shape.length <= 96 || start + shape.length - 96 <= to;
+      return start < to && start + shape.length <= to;
+    };
+
+    let best = from;
+    let bestScore = -Infinity;
+    for (let start = 0; start < 96; start++) {
+      if (!fits(start)) continue;
+      let score = 0;
+      for (let j = 0; j < shape.length; j++) score += shape[j] * mean[(start + j) % 96];
+      if (score > bestScore) {
+        bestScore = score;
+        best = start;
+      }
+    }
+    starts[load.id] = best;
+    for (let j = 0; j < shape.length; j++) mean[(best + j) % 96] -= shape[j] * SLOT_HOURS;
+  }
+  return starts;
+}
+
+/**
  * @typedef {object} YearArm
  * @property {number[]} kwhPerSlot      energy the flexible loads put in each slot
  * @property {number} kwh               the year's flexible energy
@@ -113,6 +279,7 @@ export function flexibleLoads(answers) {
  * @param {{startUtc: number, values: number[]}|null} [input.carbon] the carbon year, for the second axis
  * @param {number} [input.carbonPrice]      zł per kg CO2eq the plan is willing to pay
  * @param {number[]|null} [input.objective] PLN/MWh per slot the search minimises, default `prices`
+ * @param {number[]|null} [input.background] kWh per slot the plan cannot move, default the model's
  * @returns {PlanYear}
  */
 export function planYearFor({
@@ -124,13 +291,18 @@ export function planYearFor({
   carbon = null,
   carbonPrice = 0,
   objective = null,
+  background = null,
 }) {
   const answers = normalizeAnswers(input);
-  // The house without its flexible loads: what the plan cannot move.
-  const profile = profileFor({ ...answers, appliances: [], car: 'none' }, timeline);
+  // The house without its flexible loads: what the plan cannot move. From the
+  // answers, or — when the household uploaded a meter — from its own year with
+  // the cycles taken out (`backgroundYear`), so a metered fuse is checked
+  // against the house that was measured rather than the one the answers imply.
+  const backgroundKwh =
+    background ?? profileFor({ ...answers, appliances: [], car: 'none' }, timeline).kwhPerSlot;
   const slots = prices.values.length;
   if (timeline.startUtc !== prices.startUtc) throw new Error('the price year does not start on the profile timeline');
-  if (profile.kwhPerSlot.length !== slots) throw new Error(`${profile.kwhPerSlot.length} profile slots for ${slots} prices`);
+  if (backgroundKwh.length !== slots) throw new Error(`${backgroundKwh.length} background slots for ${slots} prices`);
   if (carbon !== null && carbon.values.length !== slots) throw new Error(`${carbon.values.length} carbon slots for ${slots} prices`);
   if (objective !== null && objective.length !== slots) throw new Error(`${objective.length} objective values for ${slots} prices`);
 
@@ -138,7 +310,7 @@ export function planYearFor({
   const fuse = fuseKw ?? connectionKw(answers);
 
   // The house as the plan sees it: everything that cannot move, in kW.
-  const baseline = profile.kwhPerSlot.map((kwh) => kwh / SLOT_HOURS);
+  const baseline = backgroundKwh.map((kwh) => kwh / SLOT_HOURS);
 
   const days = [];
   let dayStart = 0;
@@ -380,6 +552,7 @@ function cycleOn(d, cycles, days) {
  * @param {'singlePhase'|'threePhase'} [input.phases]
  * @param {{startUtc: number, values: number[]} | null} [input.compass] the compass year, for a G14dynamic option
  * @param {number} [input.fuseKw]
+ * @param {number[]|null} [input.background] kWh per slot the plan cannot move, default the model's
  * @returns {{rows: {option: import('./tariff.js').TariffOption, plan: PlanYear, objective: number[]|null, naive: number, planned: number, saving: number, savingOnExchange: number}[]}}
  */
 export function planYearForOptions({
@@ -391,9 +564,10 @@ export function planYearForOptions({
   phases = 'singlePhase',
   compass = null,
   fuseKw = null,
+  background = null,
 }) {
   const slots = prices.values.length;
-  const exchange = planYearFor({ answers, prices, timeline, fuseKw });
+  const exchange = planYearFor({ answers, prices, timeline, fuseKw, background });
   const rows = options.map((option) => {
     const zones = zonesFor(option, timeline, slots, compass);
     const marginal = marginalPricesFor(option, terms, timeline, { slots, zones, index: prices.values });
@@ -404,7 +578,7 @@ export function planYearForOptions({
     // plan instead, which is the plan the day card draws, the one the scale view
     // counts, and the one the next offer would pay for.
     const objective = marginal.some((price) => price !== marginal[0]) ? marginal : null;
-    const plan = objective === null ? exchange : planYearFor({ answers, prices, timeline, fuseKw, objective });
+    const plan = objective === null ? exchange : planYearFor({ answers, prices, timeline, fuseKw, objective, background });
     const settings = { phases, zones, ...(option.indexEnergy === undefined ? {} : { index: prices.values }) };
     const naive = billFor(plan.naive.kwhPerSlot, timeline, option, terms, settings).gross;
     const planned = billFor(plan.planned.kwhPerSlot, timeline, option, terms, settings).gross;
@@ -431,9 +605,10 @@ export function planYearForOptions({
  * @param {{option: import('./tariff.js').TariffOption, plan: PlanYear, saving: number, savingOnExchange: number}} input.current the tariff the household is on
  * @param {number|null} [input.premium] what the dynamic contract costs above the current tariff at unchanged habits, null without one
  * @param {{cheapest: PlanYear, savedKg: number, extraCost: number}|null} [input.trade]
+ * @param {boolean} [input.metered] true when the fuse was checked against the household's own meter
  * @returns {string}
  */
-export function describePlanYear({ plan, rows, current, premium = null, trade = null }) {
+export function describePlanYear({ plan, rows, current, premium = null, trade = null, metered = false }) {
   const plural = { washing: 'praniach', dishwasher: 'cyklach zmywarki', ev: 'ładowaniach' };
   const counts = plan.loads.map((load) => `${load.cycles} ${plural[load.id] ?? 'cykli'}`);
   const list = counts.length === 1 ? counts[0] : `${counts.slice(0, -1).join(', ')} i ${counts[counts.length - 1]}`;
@@ -476,7 +651,10 @@ export function describePlanYear({ plan, rows, current, premium = null, trade = 
   }
 
   if (plan.naive.capacityViolations > 0) {
-    parts.push(`Bez planu przyłącze przekracza ${plan.naive.capacityViolations} kwadransów roku, z planem ani jednego.`);
+    parts.push(
+      `Bez planu przyłącze przekracza ${plan.naive.capacityViolations} kwadransów roku, z planem ani jednego` +
+        (metered ? ' — tło domu to Twój licznik.' : '.'),
+    );
   }
 
   // What the slider is worth over the year, in the same breath as what the plan

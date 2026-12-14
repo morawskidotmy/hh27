@@ -139,6 +139,7 @@ function indexOf(priceYear, timeline) {
  * @property {string} currentGroup
  * @property {import('./profile.js').Answers} answers
  * @property {ReturnType<typeof profileFor>} profile
+ * @property {import('./meter.js').MeterYear | null} measuredYear  the meter's own year, null without a meter
  * @property {number[]} kwhPerSlot
  * @property {number} annualKwh
  * @property {AuditRow} current
@@ -207,7 +208,8 @@ export function auditFor({
   // The household's own meter beats the model of it, and a partial export is
   // calibrated against the model so the months it does not cover keep a season.
   const model = profileFor(answers, timeline);
-  const profile = meter === null ? model : measuredProfile(model, meterYear(meter, timeline, { model }), meter);
+  const measuredYear = meter === null ? null : meterYear(meter, timeline, { model });
+  const profile = measuredYear === null ? model : measuredProfile(model, measuredYear, meter);
   const kwhPerSlot = targetKwh === null ? profile.kwhPerSlot : scale(profile.kwhPerSlot, targetKwh / profile.annualKwh);
   const annualKwh = targetKwh === null ? profile.annualKwh : targetKwh;
 
@@ -262,6 +264,7 @@ export function auditFor({
     currentGroup,
     answers: profile.answers,
     profile,
+    measuredYear,
     kwhPerSlot,
     annualKwh,
     current,

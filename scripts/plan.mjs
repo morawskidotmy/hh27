@@ -25,7 +25,8 @@ import { auditFor } from '../src/lib/audit.js';
 import { tariffName } from '../src/lib/tariff.js';
 import { parseCarbonCsv } from '../src/lib/carbon.js';
 import { parseCompassCsv } from '../src/lib/compass.js';
-import { planYearForOptions } from '../src/lib/plan-year.js';
+import { MeterError, parseMeterCsv } from '../src/lib/meter.js';
+import { backgroundYear, planYearForOptions } from '../src/lib/plan-year.js';
 import { parsePriceCsv } from '../src/lib/series.js';
 import { describeAnswers, profileYear } from '../src/lib/profile.js';
 import { connectionKw } from '../src/lib/schedule.js';
@@ -35,6 +36,29 @@ import { localDateKey } from '../src/lib/warsaw.js';
 import { answersFromArgs, pln, whole } from './lib/answers.mjs';
 
 const { answers, operator, phases, targetKwh, fuseKw } = answersFromArgs(process.argv.slice(2));
+
+// A meter export replaces the model's year and its background, as it does in
+// the page: the plan's fuse is then checked against the house the household
+// measured, with the cycles the plan moves taken out of it.
+const meterAt = process.argv.indexOf('--meter');
+let meter = null;
+if (meterAt !== -1) {
+  const path = process.argv[meterAt + 1];
+  if (path === undefined) {
+    console.error('--meter needs a path to a CSV export');
+    process.exit(1);
+  }
+  try {
+    meter = parseMeterCsv(await readFile(path, 'utf8'));
+  } catch (error) {
+    console.error(
+      error instanceof MeterError
+        ? `Nie mogę wczytać pliku: ${error.message}`
+        : `Nie mogę otworzyć pliku ${path}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    process.exit(1);
+  }
+}
 
 const data = JSON.parse(await readFile(new URL('../src/data/tariffs.json', import.meta.url), 'utf8'));
 if (data.operators[operator] === undefined) {
@@ -54,15 +78,22 @@ const kw = (value) => value.toFixed(2).replace(/\.?0+$/, '').replace('.', ',');
 /** A mass in kg: a year's cycles are hundreds, a day's are single digits. */
 const kg = (value) => `${value >= 100 ? whole(value) : value.toFixed(1).replace('.', ',')} kg`;
 
-const audit = auditFor({ answers, data, priceYear: prices, compass, operatorId: operator, currentGroup: 'G11', phases, timeline });
+const audit = auditFor({ answers, data, priceYear: prices, compass, operatorId: operator, currentGroup: 'G11', phases, timeline, meter });
 const mine = audit.rows.map((row) => row.option);
+// The background the fuse is checked against: the model's, or the household's
+// own year with the cycles taken out at the hours the meter shows them.
+const { kwhPerSlot: background, hours } = backgroundYear({
+  answers,
+  timeline,
+  measured: audit.measuredYear === null ? null : audit.measuredYear.kwhPerSlot,
+});
 // Every tariff is planned on its own marginal price, so each row is the best that
 // offer can do rather than the same plan read against a different bill.
-const { rows } = planYearForOptions({ answers, prices, options: mine, terms, timeline, phases, compass, fuseKw });
+const { rows } = planYearForOptions({ answers, prices, options: mine, terms, timeline, phases, compass, fuseKw, background });
 const current = rows.find((row) => row.option.group === audit.currentGroup && row.option.indexEnergy === undefined) ?? rows[0];
 const plan = current.plan;
 const objective = marginalPricesFor(current.option, terms, timeline, { index: prices.values, compass });
-const trade = planYearTradeoff({ answers, prices, carbon, timeline, fuseKw, objective });
+const trade = planYearTradeoff({ answers, prices, carbon, timeline, fuseKw, objective, background });
 const totalCycles = plan.loads.reduce((sum, load) => sum + load.cycles, 0);
 
 console.log(`Plan na rok ${localDateKey(timeline.startUtc).slice(0, 4)}, ceny PSE co kwadrans, ${plan.days} dni.`);
@@ -77,6 +108,17 @@ console.log(
     '.',
 );
 if (targetKwh !== null) console.log('Uwaga: --kwh skaluje rachunek w audycie, ale plan liczy cykle z odpowiedzi.');
+const names = { washing: 'pralka', dishwasher: 'zmywarka', ev: 'auto' };
+const usual = Object.entries(hours)
+  .map(([id, at]) => `${names[id] ?? id} zwykle o ${at}`)
+  .join(', ');
+console.log(
+  audit.measuredYear === null
+    ? 'Tło domu: model z odpowiedzi — bez pralki, zmywarki i auta.'
+    : usual === ''
+      ? 'Tło domu: Twój licznik bez zmian — bez pralki, zmywarki i auta nie ma czego odejmować.'
+      : `Tło domu: Twój licznik bez cykli, które plan przenosi — ${usual}, nigdy poniżej najcichszego kwadransa doby.`,
+);
 
 const violations = (arm) =>
   `${whole(arm.kwh)} kWh, szczyt ${kw(arm.peakKw)} kW, ` +
