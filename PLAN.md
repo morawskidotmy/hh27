@@ -12,6 +12,14 @@ day's own quarter-hours (five fixed labels sit under bars that are the day's own
 100-slot day a mark is up to 3% of the width from its slot). Then the human work: record the five-minute
 demo from `docs/DEMO.md`, register the team by 28 December and fill the submission form.
 
+**Running the browser here.** Chromium and Firefox in this container cannot load their shared
+libraries (`libnspr4`, `libnss3`, `libgbm`, `libgtk-3`, …) and there is no root to install them, so
+`npm test` passes with the demo walk skipped. An earlier iteration extracted the Debian packages into
+`.amp/in/browser-libs/root`; prefixing a command with
+`LD_LIBRARY_PATH=.amp/in/browser-libs/root/usr/lib/x86_64-linux-gnu:.amp/in/browser-libs/root/lib/x86_64-linux-gnu`
+makes the demo test run and Playwright screenshots work, which is how the day card's states are
+checked. The directory is not in Git, so a fresh clone has to extract the packages again.
+
 ## Where the project is
 
 A working calculator on real data: eight questions about a household, a year of quarter-hours
