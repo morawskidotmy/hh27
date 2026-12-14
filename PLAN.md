@@ -35,7 +35,7 @@ and **1 414 quarter-hours were negative**, 94% of them between 09:00 and 17:00.
 ## Phase 1 — data
 
 - [x] Fetch a full year of day-ahead prices into `src/data/prices-2025.csv` — `scripts/fetch-prices.mjs` writes 35 040 rows in 239 kB, `npm run verify:data` re-fetches four days and matched 384 of 384 rows at 0.00 PLN/MWh, and the header carries the fetch instant
-- [ ] Fetch a full year of national load into `src/data/load-2025.csv` — 35 040 rows, same spot check, documented in `DATA.md`
+- [ ] Fetch a full year of national load into `src/data/load-2025.csv` — 35 040 rows, same spot check, documented in `DATA.md`. The endpoint mirrors the price one: one business date per request, the same 100-row range cap, `dtime_utc` to place each row, `load_actual` and `load_fcst` in MW, and 100 rows on 2025-10-26. Reuse `fetch-prices.mjs` as the shape.
 - [ ] Compute carbon intensity for the year into `src/data/carbon-2025.csv` — generation mix times stated emission factors, values land in a plausible band (roughly 50–900 g CO₂/kWh), method written down next to the factors
 - [ ] Confirm the licence for energy-charts data and record the attribution string in `DATA.md` and in the interface footer
 - [ ] Transcribe 2026 tariffs for Tauron and PGE into `src/data/tariffs.json` — each entry carries its source URL and validity date, and a test asserts every tariff has an energy price, a distribution price and a fixed charge
