@@ -10,9 +10,10 @@ import { billPlanYear } from './lib/plan-year.js';
 import { DEFAULT_ANSWERS, QUESTIONS, profileFor, profileYear } from './lib/profile.js';
 import { SLOT_HOURS, priceStats, slotLabel } from './lib/prices.js';
 import { scaleFor } from './lib/scale.js';
-import { APPLIANCES, NAIVE_TIMES, connectionKw, planFixed } from './lib/schedule.js';
+import { APPLIANCES, NAIVE_TIMES, connectionKw, planDay as solveDayPlan, planFixed } from './lib/schedule.js';
 import { parsePriceCsv } from './lib/series.js';
 import { resolveTariffs } from './lib/tariff.js';
+import { CARD_SLOTS, DayError, describeDay, readPublishedDay, shortDate, tomorrowKey, tomorrowUrl } from './lib/tomorrow.js';
 import { carbonShadowPrice, describeTradeoff, planTradeoff, planYearTradeoff } from './lib/tradeoff.js';
 import { localDateKey } from './lib/warsaw.js';
 
@@ -67,7 +68,16 @@ const state = {
   planYearKey: null,
   /** Where the złoty/CO₂ slider stands: 0 is money only, 1 is carbon first. */
   carbonT: 0,
+  /** The day on the card: {kind, date, startUtc, prices, carbon}. */
   day: null,
+  /** The bundled day, the only one that carries both of its curves. */
+  sample: null,
+  /** Tomorrow's published price curve, once PSE has answered. */
+  live: null,
+  /** Why the card shows what it shows: the `describeDay` reason. */
+  liveState: 'pending',
+  /** 'auto' until the reader picks a day by hand. */
+  dayChoice: 'auto',
   prices: [],
   stats: null,
   selected: new Set(['washing', 'dishwasher']),
@@ -101,7 +111,16 @@ async function boot() {
   state.terms = resolveTariffs(tariffs).terms;
   state.carbon = parseCarbonCsv(carbonText);
   state.priceYear = parsePriceCsv(pricesText);
-  state.day = day;
+  // The bundled day is the fallback and the only day with both curves: its
+  // price was published by PSE, and its emission is the mix that actually ran.
+  state.sample = {
+    kind: 'sample',
+    date: day.meta.day,
+    startUtc: day.meta.startUtc,
+    prices: day.prices,
+    carbon: day.carbon,
+  };
+  state.day = state.sample;
   state.prices = day.prices;
   state.stats = priceStats(day.prices);
   state.operatorId = Object.keys(tariffs.operators)[0] ?? 'tauron';
@@ -109,6 +128,7 @@ async function boot() {
   renderQuestionnaire();
   renderBasis();
   renderMeter();
+  initDayControls();
   renderDay();
   renderScaleControls();
   update();
@@ -117,6 +137,11 @@ async function boot() {
   // 316 kB, so it is fetched after the report has painted rather than held in
   // front of the first number.
   setTimeout(loadNationalLoad, 200);
+
+  // Tomorrow's published curve is one request to PSE, made after the first
+  // paint: the card is complete without it, and it has to stay complete when
+  // the page is opened offline.
+  setTimeout(refreshTomorrow, 300);
 
   let resizeTimer;
   addEventListener('resize', () => {
@@ -585,38 +610,130 @@ function renderFairness() {
 
 /* ---------------------------------------------------------------- day plan */
 
-function renderDay() {
-  el('day-source').textContent = `Cena energii i emisja CO₂ co kwadrans, ${state.day.meta.day}. Źródło: ${state.day.meta.source}; emisja: energy-charts.info, CC BY 4.0.`;
+/**
+ * The card's copy for the day it is showing: which side of it is published, which
+ * is a forecast, and why it is not tomorrow's curve when it is not.
+ *
+ * The reason is `liveState`, unless the reader switched back to the sample day by
+ * hand — that is a choice, not a failure, and must not be described as one.
+ */
+function dayCopy() {
+  const reason = state.day.kind === 'live' ? null : state.liveState === 'live' ? 'chosen' : state.liveState;
+  return describeDay({ kind: state.day.kind, date: state.day.date, now: Date.now(), reason });
+}
 
+function renderDay() {
+  const copy = dayCopy();
+  el('day-title').textContent = copy.heading;
+  el('day-source').textContent = copy.source;
   el('stats').innerHTML = renderDayStats();
-  renderCarbonSlider();
+  renderCarbonControls(copy);
+  renderDaySwitch();
   renderAppliancePicker();
   renderPlan();
+}
+
+/**
+ * Show another day on the card. The background forecast is dropped rather than
+ * kept, because it is fitted for one date: the fuse on a December Tuesday is not
+ * the fuse on a December Sunday.
+ *
+ * @param {{kind: 'live'|'sample', date: string, startUtc: number, prices: number[], carbon: number[]|null}} day
+ */
+function showDay(day) {
+  state.day = day;
+  state.prices = day.prices;
+  state.stats = priceStats(day.prices);
+  state.carbonT = 0;
+  state.background = null;
+  renderDay();
+  renderForecast();
+}
+
+/**
+ * Ask PSE for the curve it published for tomorrow.
+ *
+ * The endpoint answers a browser directly, so the card can plan tomorrow instead
+ * of a fixed bundled day. The answer is optional: every way the request can fail
+ * leaves the bundled day in place and says why in one sentence, which is what
+ * lets the page work offline and from a `file://` copy.
+ */
+async function refreshTomorrow() {
+  const date = tomorrowKey();
+  try {
+    const response = await fetch(tomorrowUrl(date), {
+      signal: AbortSignal.timeout(6000),
+      headers: { accept: 'application/json' },
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+    const day = readPublishedDay(await response.json(), date);
+    if (day.prices.length !== CARD_SLOTS) {
+      // A clock-change day: the card's hour labels count 96ths of a day, so it
+      // would draw 92 quarter-hours an hour off. Refuse by name, keep the pair.
+      state.liveState = 'dst';
+    } else {
+      state.live = { kind: 'live', date, startUtc: day.startUtc, prices: day.prices, carbon: null };
+      state.liveState = 'live';
+      if (state.dayChoice === 'auto') showDay(state.live);
+    }
+  } catch (error) {
+    state.liveState =
+      error instanceof DayError
+        ? error.reason === 'unpublished'
+          ? 'unpublished'
+          : 'invalid'
+        : 'unreachable';
+  }
+
+  // The sentence under the card changed, and so did the button that switches days.
+  if (state.day.kind === 'sample') renderDay();
 }
 
 function renderDayStats() {
   const s = state.stats;
   const co2 = state.day.carbon;
-  const clean = co2.indexOf(Math.min(...co2));
+  const n = state.prices.length;
+
+  // The emission figures only exist for a day whose mix has been published, so
+  // the stat is drawn with the curve it describes rather than as a dash.
+  const carbonStat =
+    co2 === null
+      ? ''
+      : `<div class="stat"><span class="stat-label">CO₂ z sieci</span><strong>${Math.round(Math.min(...co2))}–${Math.round(Math.max(...co2))}</strong><span class="stat-note">g/kWh, najczyściej o&nbsp;${slotLabel(co2.indexOf(Math.min(...co2)))}</span></div>`;
+
   return `
     <div class="stat"><span class="stat-label">Najtaniej</span><strong>${zlPerMwh(s.min)}</strong><span class="stat-note">o ${slotLabel(s.minSlot)}</span></div>
     <div class="stat"><span class="stat-label">Najdrożej</span><strong>${zlPerMwh(s.max)}</strong><span class="stat-note">o ${slotLabel(s.maxSlot)}</span></div>
-    <div class="stat"><span class="stat-label">Średnio</span><strong>${zlPerMwh(s.mean)}</strong><span class="stat-note">z 96 kwadransów</span></div>
+    <div class="stat"><span class="stat-label">Średnio</span><strong>${zlPerMwh(s.mean)}</strong><span class="stat-note">z ${n} kwadransów</span></div>
     <div class="stat stat-accent"><span class="stat-label">Szczyt / dołek</span><strong>${(s.max / s.min).toFixed(1)}×</strong><span class="stat-note">${zlPerMwh(s.min)} → ${zlPerMwh(s.max)}</span></div>
-    <div class="stat"><span class="stat-label">CO₂ z sieci</span><strong>${Math.round(Math.min(...co2))}–${Math.round(Math.max(...co2))}</strong><span class="stat-note">g/kWh, najczyściej o&nbsp;${slotLabel(clean)}</span></div>
+    ${carbonStat}
   `;
 }
 
-function renderCarbonSlider() {
-  const slider = /** @type {HTMLInputElement} */ (el('carbon-slider'));
-  slider.value = String(Math.round(state.carbonT * 100));
-  setCarbonGoal();
+/**
+ * The slider block: the control, its two ends, and the sentence under it.
+ *
+ * A day with a price and no emission has nothing to trade, so the control is not
+ * drawn at all and the block says why. A slider that cannot move invites the
+ * reader to try, and a plan that silently ignores it looks broken.
+ *
+ * @param {{carbonNote: string|null}} copy
+ */
+function renderCarbonControls(copy) {
+  const has = state.day.carbon !== null;
+  /** @type {HTMLInputElement} */ (el('carbon-slider')).hidden = !has;
+  /** @type {HTMLElement} */ (el('slider-field')).hidden = !has;
+  /** @type {HTMLElement} */ (el('slider-ticks')).hidden = !has;
 
-  slider.addEventListener('input', () => {
-    state.carbonT = Number(slider.value) / 100;
-    setCarbonGoal();
-    renderPlan();
-  });
+  if (!has) {
+    state.carbonT = 0;
+    el('carbon-note').textContent = copy.carbonNote ?? '';
+    return;
+  }
+
+  /** @type {HTMLInputElement} */ (el('carbon-slider')).value = String(Math.round(state.carbonT * 100));
+  setCarbonGoal();
 }
 
 function setCarbonGoal() {
@@ -630,6 +747,57 @@ function setCarbonGoal() {
   );
 }
 
+/**
+ * One button, two states: to tomorrow's published curve when the card is on the
+ * sample day and a live one exists, and back to the sample day otherwise. The
+ * sample day is the only one with both curves, so it is where the slider lives.
+ */
+function renderDaySwitch() {
+  const button = /** @type {HTMLButtonElement} */ (el('day-switch'));
+  if (state.day.kind === 'sample' && state.live !== null) {
+    button.hidden = false;
+    button.textContent = `Pokaż jutro (${shortDate(state.live.date)})`;
+  } else if (state.day.kind === 'live') {
+    button.hidden = false;
+    button.textContent = `Pokaż dobę z emisją CO₂ (${shortDate(state.sample.date)})`;
+  } else {
+    button.hidden = true;
+    button.textContent = '';
+  }
+}
+
+/**
+ * The day card's listeners, attached once. Each of them re-renders the card, and
+ * a listener added on every render would plan the day twice for one move of the
+ * slider or one click on a chip.
+ */
+function initDayControls() {
+  const slider = /** @type {HTMLInputElement} */ (el('carbon-slider'));
+  slider.addEventListener('input', () => {
+    state.carbonT = Number(slider.value) / 100;
+    setCarbonGoal();
+    renderPlan();
+  });
+
+  el('appliances').addEventListener('change', (event) => {
+    const input = /** @type {HTMLInputElement} */ (event.target);
+    if (input.type !== 'checkbox') return;
+    if (input.checked) state.selected.add(input.value);
+    else state.selected.delete(input.value);
+    renderPlan();
+  });
+
+  el('day-switch').addEventListener('click', () => {
+    if (state.day.kind === 'live') {
+      state.dayChoice = 'sample';
+      showDay(state.sample);
+    } else if (state.live !== null) {
+      state.dayChoice = 'live';
+      showDay(state.live);
+    }
+  });
+}
+
 function renderAppliancePicker() {
   el('appliances').innerHTML = APPLIANCES.map(
     (a) => `
@@ -639,14 +807,6 @@ function renderAppliancePicker() {
         <em>${num(a.kwh)} kWh · ${num(a.minutes / 60)} h</em>
       </label>`,
   ).join('');
-
-  el('appliances').addEventListener('change', (event) => {
-    const input = /** @type {HTMLInputElement} */ (event.target);
-    if (input.type !== 'checkbox') return;
-    if (input.checked) state.selected.add(input.value);
-    else state.selected.delete(input.value);
-    renderPlan();
-  });
 }
 
 function activeAppliances() {
@@ -658,7 +818,7 @@ function activeAppliances() {
  * shape a day like it belongs to, and the Polish date the card prints.
  */
 function planDay() {
-  const [year, month, day] = state.day.meta.day.split('-').map(Number);
+  const [year, month, day] = state.day.date.split('-').map(Number);
   const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
   return {
     month,
@@ -687,7 +847,7 @@ function planDay() {
  * @returns {{key: string, days: import('./lib/forecast.js').LoadDay[], forecast: ReturnType<typeof forecastForDate>, score: ReturnType<typeof backtest>|null}}
  */
 function backgroundForDay() {
-  const key = JSON.stringify(state.answers);
+  const key = JSON.stringify([state.answers, state.day.date]);
   if (state.background !== null && state.background.key === key) return state.background;
 
   const profile = profileFor({ ...state.answers, appliances: [], car: 'none' }, state.timeline);
@@ -809,25 +969,33 @@ function renderPlan() {
   el('empty').hidden = appliances.length > 0;
   if (appliances.length === 0) {
     el('plan-card').hidden = true;
-    el('carbon-note').textContent = 'Wybierz urządzenie, żeby zobaczyć, co suwak może z nim zrobić.';
+    // On a day with no emission curve there is no slider to hint at, so the
+    // sentence stays the one that explains the missing curve.
+    el('carbon-note').textContent =
+      carbonDay === null ? dayCopy().carbonNote ?? '' : 'Wybierz urządzenie, żeby zobaczyć, co suwak może z nim zrobić.';
     renderChart(naive, { placements: [] }, appliances);
     return;
   }
 
-  const trade = planTradeoff({
-    prices,
-    carbon: carbonDay,
-    appliances,
-    fuseKw,
-    baseline,
-    t: state.carbonT,
-  });
-  const planned = trade.plan;
+  const trade =
+    carbonDay === null
+      ? null
+      : planTradeoff({
+          prices,
+          carbon: carbonDay,
+          appliances,
+          fuseKw,
+          baseline,
+          t: state.carbonT,
+        });
+  // A day with a price and no mix has one objective: the search then minimises
+  // the bill alone, which is exactly what the card can defend.
+  const planned = trade === null ? solveDayPlan(prices, appliances, { fuseKw, baseline }) : trade.plan;
   state.lastNaive = naive;
   state.lastPlanned = planned;
 
   renderChart(naive, planned, appliances);
-  el('carbon-note').textContent = describeTradeoff(trade);
+  el('carbon-note').textContent = trade === null ? dayCopy().carbonNote ?? '' : describeTradeoff(trade);
 
   const why = audit.answers.car !== 'none' ? 'auto elektryczne wymaga 11 kW' : audit.answers.building === 'house' ? 'dom, 3×16 A' : 'mieszkanie, 1×25 A';
   el('fuse').textContent = `Przyłącze ${num(fuseKw)} kW (${why}). Cykle planuję razem z prognozowanym tłem domu pod tabelą.`;
@@ -848,15 +1016,18 @@ function renderPlan() {
   }
   el('plan-error').hidden = true;
 
+  // The table loses its emission column with the curve, so the same plan reads
+  // the same way on a day that has only a price.
+  el('plan-table').classList.toggle('no-co2', carbonDay === null);
   el('plan').innerHTML = planned.placements
     .map(
       (p) => `
       <tr>
         <th scope="row">${p.name}</th>
-        <td>${slotLabel(p.startSlot)}–${slotLabel((p.startSlot + p.slots) % 96)}</td>
+        <td>${slotLabel(p.startSlot)}–${slotLabel((p.startSlot + p.slots) % prices.length)}</td>
         <td class="col-energy">${kwh(p.kwh)}</td>
         <td>${money(p.cost)}</td>
-        <td class="col-co2">${carbon(p.carbonKg)}</td>
+        <td class="col-co2">${p.carbonKg === null ? '—' : carbon(p.carbonKg)}</td>
       </tr>`,
     )
     .join('');
@@ -864,8 +1035,8 @@ function renderPlan() {
   const saving = naive.cost - planned.cost;
   const percent = naive.cost > 0 ? Math.round((saving / naive.cost) * 100) : 0;
   const overFuse = naive.peakKw > fuseKw + 1e-9;
-  const savedKg = naive.carbonKg - planned.carbonKg;
-  const carbonPercent = naive.carbonKg > 0 ? Math.round((savedKg / naive.carbonKg) * 100) : 0;
+  const savedKg = naive.carbonKg === null || planned.carbonKg === null ? null : naive.carbonKg - planned.carbonKg;
+  const carbonPercent = savedKg !== null && naive.carbonKg > 0 ? Math.round((savedKg / naive.carbonKg) * 100) : 0;
 
   // Why each cycle stands where it stands, on the same objective the search
   // minimised: the usual hour it beat, the start that came second, and the one
@@ -878,7 +1049,7 @@ function renderPlan() {
     fuseKw,
     baseline,
     carbon: carbonDay,
-    carbonPrice: trade.carbonPrice,
+    carbonPrice: trade === null ? 0 : trade.carbonPrice,
   });
   el('why').innerHTML = reasons.rows
     .map((row) => {
@@ -897,6 +1068,16 @@ function renderPlan() {
     })
     .join('');
 
+  const carbonRow =
+    savedKg === null
+      ? ''
+      : `<div class="summary-row summary-carbon">
+      <div><span class="stat-label">CO₂ wieczorem</span><strong>${carbon(naive.carbonKg)}</strong></div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div><span class="stat-label">CO₂ z planem</span><strong>${carbon(planned.carbonKg)}</strong></div>
+      <div class="saving"><span class="stat-label">Tego dnia</span><strong>−${carbon(savedKg)}</strong><span class="stat-note">${carbonPercent}% mniej</span></div>
+    </div>`;
+
   el('summary').innerHTML = `
     <div class="summary-row">
       <div><span class="stat-label">Wieczorem, bez planu</span><strong>${money(naive.cost)}</strong></div>
@@ -904,17 +1085,13 @@ function renderPlan() {
       <div><span class="stat-label">Z planem</span><strong>${money(planned.cost)}</strong></div>
       <div class="saving"><span class="stat-label">Tego dnia</span><strong>−${money(saving)}</strong><span class="stat-note">${percent}% mniej</span></div>
     </div>
-    <div class="summary-row summary-carbon">
-      <div><span class="stat-label">CO₂ wieczorem</span><strong>${carbon(naive.carbonKg)}</strong></div>
-      <div class="arrow" aria-hidden="true">→</div>
-      <div><span class="stat-label">CO₂ z planem</span><strong>${carbon(planned.carbonKg)}</strong></div>
-      <div class="saving"><span class="stat-label">Tego dnia</span><strong>−${carbon(savedKg)}</strong><span class="stat-note">${carbonPercent}% mniej</span></div>
-    </div>
+    ${carbonRow}
     <p class="fineprint">
       Szczyt w tej dobie: bez planu ${num(naive.peakKw)} kW${overFuse ? ' — ponad przyłączem' : ''}, z planem
       ${num(planned.peakKw)} kW przy przyłączu ${num(fuseKw)} kW. Liczby dotyczą energii czynnej w cenie RCE,
-      więc pokazują sam efekt przesunięcia; opłaty sieciowe i stałe są w raporcie roku. Emisja to szacunek
-      z miksem wytwórczym tej doby, nie marginalna elektrownia.
+      więc pokazują sam efekt przesunięcia; opłaty sieciowe i stałe są w raporcie roku.${
+        savedKg === null ? '' : ' Emisja to szacunek z miksem wytwórczym tej doby, nie marginalna elektrownia.'
+      }
     </p>
   `;
 }
@@ -1157,7 +1334,14 @@ function renderChart(naive, planned, appliances) {
   // instead of shrinking with a fixed viewBox.
   const width = Math.max(320, Math.round(el('chart').clientWidth) || 960);
   const height = width < 560 ? 260 : 300;
-  const pad = { top: 18, right: width < 560 ? 38 : 52, bottom: 30, left: width < 560 ? 44 : 58 };
+  // A day without a mix has one curve and one axis, so the frame gives the
+  // right-hand axis back to the plot instead of leaving an empty gutter.
+  const pad = {
+    top: 18,
+    right: carbonSeries === null ? (width < 560 ? 14 : 18) : width < 560 ? 38 : 52,
+    bottom: 30,
+    left: width < 560 ? 44 : 58,
+  };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
 
@@ -1174,7 +1358,7 @@ function renderChart(naive, planned, appliances) {
   // that look unrelated. Five per cent of headroom keeps it off the frame.
   let co2Min = Infinity;
   let co2Max = -Infinity;
-  for (const value of carbonSeries) {
+  for (const value of carbonSeries ?? []) {
     if (value < co2Min) co2Min = value;
     if (value > co2Max) co2Max = value;
   }
@@ -1182,12 +1366,18 @@ function renderChart(naive, planned, appliances) {
   const co2Lo = co2Min - margin;
   const co2Hi = co2Max + margin;
   const yc = (v) => pad.top + plotH - ((v - co2Lo) / (co2Hi - co2Lo)) * plotH;
-  const carbonPath = carbonSeries.map((v, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${yc(v).toFixed(1)}`).join(' ');
-  const carbonLabels = [co2Max, co2Min]
-    .map(
-      (v) => `<text class="axis axis-carbon" x="${width - pad.right + 6}" y="${(yc(v) + 4).toFixed(1)}">${Math.round(v)}</text>`,
-    )
-    .join('');
+  const carbonPath =
+    carbonSeries === null
+      ? ''
+      : `<path d="${carbonSeries.map((v, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${yc(v).toFixed(1)}`).join(' ')}" class="carbon-line" />`;
+  const carbonLabels =
+    carbonSeries === null
+      ? ''
+      : [co2Max, co2Min]
+          .map(
+            (v) => `<text class="axis axis-carbon" x="${width - pad.right + 6}" y="${(yc(v) + 4).toFixed(1)}">${Math.round(v)}</text>`,
+          )
+          .join('');
 
   const band = (slot, slots, color, opacity) =>
     `<rect x="${x(slot).toFixed(1)}" y="${pad.top}" width="${((slots / (n - 1)) * plotW).toFixed(1)}" height="${plotH}"
@@ -1210,7 +1400,10 @@ function renderChart(naive, planned, appliances) {
       <text class="axis" x="${pad.left - 8}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${Math.round(v)}</text></g>`,
   );
 
-  const label = `Cena energii i emisja CO₂ co kwadrans, ${state.day.meta.day}: cena na lewej osi, emisja na prawej`;
+  const label =
+    carbonSeries === null
+      ? `Cena energii co kwadrans, ${state.day.date}`
+      : `Cena energii i emisja CO₂ co kwadrans, ${state.day.date}: cena na lewej osi, emisja na prawej`;
 
   el('chart').innerHTML = `
     <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${label}">
@@ -1226,9 +1419,13 @@ function renderChart(naive, planned, appliances) {
       ${plannedBands}
       <path d="${area}" fill="url(#fill)" />
       <path d="${line}" class="price-line" />
-      <path d="${carbonPath}" class="carbon-line" />
+      ${carbonPath}
       ${carbonLabels}
-      <text class="axis axis-unit axis-carbon" x="${width - pad.right}" y="12" text-anchor="end">g CO₂/kWh</text>
+      ${
+        carbonSeries === null
+          ? ''
+          : `<text class="axis axis-unit axis-carbon" x="${width - pad.right}" y="12" text-anchor="end">g CO₂/kWh</text>`
+      }
       <text class="axis axis-unit" x="${pad.left}" y="12">zł/MWh</text>
     </svg>
     <div class="legend">
@@ -1239,7 +1436,7 @@ function renderChart(naive, planned, appliances) {
             `<span><i class="swatch" style="background:${applianceColor(a.id)}33;border:1px solid ${applianceColor(a.id)}"></i>${a.name.toLowerCase()}</span>`,
         )
         .join('')}
-      <span><i class="swatch swatch-carbon"></i>emisja CO₂ (prawa oś)</span>
+      ${carbonSeries === null ? '' : '<span><i class="swatch swatch-carbon"></i>emisja CO₂ (prawa oś)</span>'}
     </div>
   `;
 }

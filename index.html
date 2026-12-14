@@ -115,13 +115,14 @@
         <p class="fineprint" id="day-source"></p>
         <div id="stats" class="stats"></div>
         <div id="chart" class="chart"></div>
-        <div class="slider-block">
-          <label class="field slider-field" for="carbon-slider">
+        <div class="slider-block" id="slider-block">
+          <label class="field slider-field" id="slider-field" for="carbon-slider">
             <span>Cel planu: <strong id="carbon-goal">najtaniej</strong></span>
             <input id="carbon-slider" type="range" min="0" max="100" step="5" value="0" />
           </label>
-          <div class="scale-ticks" aria-hidden="true"><span>złoty</span><span>CO₂</span></div>
+          <div class="scale-ticks" id="slider-ticks" aria-hidden="true"><span>złoty</span><span>CO₂</span></div>
           <p class="fineprint" id="carbon-note"></p>
+          <p class="fineprint"><button type="button" class="link-button" id="day-switch" hidden></button></p>
         </div>
         <h3 class="subhead">Co chcesz przesunąć?</h3>
         <div id="appliances" class="chips"></div>
@@ -130,7 +131,7 @@
         <div id="forecast" class="forecast" aria-live="polite"></div>
         <p id="plan-error" class="fineprint" hidden></p>
         <div id="plan-card">
-          <table class="plan">
+          <table class="plan" id="plan-table">
             <thead>
               <tr>
                 <th scope="col">Urządzenie</th>
@@ -177,7 +178,9 @@
           2025 z PSE, plan dnia i roku pilnuje terminu i wspólnego bezpiecznika, suwak złoty/CO₂
           wycenia kilogram emisji na tym samym planie, a widok skali dzieli ten plan przez
           prawdziwe krajowe zapotrzebowanie. Tło domu na dobę planu jest prognozą dopasowaną na
-          własnym roku domu, a jej błąd liczę na dniach, których model nie widział.
+          własnym roku domu, a jej błąd liczę na dniach, których model nie widział. Cenę na jutro
+          pobieram z PSE w Twojej przeglądarce, bez klucza i bez pośrednika; bez sieci zostaje
+          ostatnia doba z obiema krzywymi, opisana jako przykładowa.
         </p>
         <p class="sources">
           Dane: PSE — ceny dnia następnego (RCE) i zapotrzebowanie KSE,

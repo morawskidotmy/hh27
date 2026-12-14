@@ -1,0 +1,248 @@
+/**
+ * The day the plan card shows, and which of its two sides is a forecast.
+ *
+ * The card draws two curves and plans a household against them. Three things
+ * have to be true for the picture to be honest, and none of them is visible in
+ * the numbers:
+ *
+ * 1. **The price curve is published, not predicted.** PSE publishes the
+ *    day-ahead price for a whole local day by the afternoon before it, at
+ *    `api.raporty.pse.pl`, and that endpoint answers a browser directly
+ *    (`access-control-allow-origin: *`), so the card can read the curve for
+ *    tomorrow instead of the fixed day bundled with the repository. A price
+ *    that PSE has not published yet is not a forecast this product makes.
+ * 2. **The household's side is a forecast.** The background the fuse carries is
+ *    fitted on the household's own year (`src/lib/forecast.js`), and the card
+ *    says so on both days.
+ * 3. **The emission curve only exists after the fact.** Carbon intensity comes
+ *    from the measured generation mix, which energy-charts publishes once the
+ *    quarter-hours have happened, and its API refuses cross-origin reads, so
+ *    tomorrow has a price and no grams. The card says that rather than drawing
+ *    yesterday's mix under tomorrow's prices.
+ *
+ * That is why the module keeps one bundled day with both curves and one live day
+ * with a price: the slider needs the pair, the plan needs tomorrow. Everything a
+ * reader sees about the day's provenance is written here, so the sentences can
+ * be tested against the state that produced them instead of only against a
+ * screenshot.
+ *
+ * **The 96-slot limit.** The card's hour labels are counted in 96ths of a day
+ * (`slotLabel`), which is right for 363 days a year and wrong for the two when
+ * the clocks change. A live day with 92 or 100 quarter-hours is therefore
+ * refused by name (`CARD_SLOTS`) rather than drawn with labels an hour off; the
+ * card falls back to the bundled day and says why. Threading the day's own
+ * start instant through the labels is the fix, and `PLAN.md` carries it.
+ */
+
+import { addDays, localClock, localDateKey, utcFromLocal } from './warsaw.js';
+
+/** Minutes in one slot of the Polish day-ahead market. */
+export const SLOT_MINUTES = 15;
+
+const SLOT_MS = SLOT_MINUTES * 60_000;
+
+/** Quarter-hours the day card can label: its clock is 96ths of a local day. */
+export const CARD_SLOTS = 96;
+
+/** PSE's day-ahead price entity, the one the bundled price year also comes from. */
+export const PSE_PRICES_API = 'https://api.raporty.pse.pl/api/rce-pln';
+
+/**
+ * A day we cannot draw, with the reason the card prints.
+ *
+ * `unpublished` is not a failure — it is the normal state of the market before
+ * the afternoon — so it travels as a reason rather than as an exception the page
+ * has to translate.
+ */
+export class DayError extends Error {
+  /**
+   * @param {'unpublished'|'incomplete'} reason
+   * @param {string} message
+   */
+  constructor(reason, message) {
+    super(message);
+    this.name = 'DayError';
+    this.reason = reason;
+  }
+}
+
+/**
+ * Tomorrow's local date, "YYYY-MM-DD", as the reader's clock sees it.
+ *
+ * @param {number} [now] epoch milliseconds
+ * @returns {string}
+ */
+export function tomorrowKey(now = Date.now()) {
+  return addDays(localDateKey(now), 1);
+}
+
+/**
+ * The request the card makes for one local day. The filter is OData, so the
+ * quotes are encoded rather than pasted.
+ *
+ * @param {string} dateKey "YYYY-MM-DD"
+ * @returns {string}
+ */
+export function tomorrowUrl(dateKey) {
+  return `${PSE_PRICES_API}?$filter=${encodeURIComponent(`business_date eq '${dateKey}'`)}`;
+}
+
+/**
+ * Quarter-hours in one local day: 96, or 92 and 100 on the two days the clocks
+ * change. Derived from the calendar rather than assumed, because a missing slot
+ * on those days is not a gap.
+ *
+ * @param {string} dateKey "YYYY-MM-DD"
+ * @returns {number}
+ */
+export function slotsInDay(dateKey) {
+  return Math.round((utcFromLocal(addDays(dateKey, 1)) - utcFromLocal(dateKey)) / SLOT_MS);
+}
+
+/**
+ * Read PSE's answer for one day into the price series the card draws.
+ *
+ * The response marks the **end** of each 15-minute period in `dtime_utc`, so a
+ * slot starts one step earlier; the rows are placed by that instant rather than
+ * by their order, and the result has to cover the local day exactly once. A day
+ * that is missing a quarter-hour is refused instead of filled: on the card, a
+ * repeated price would move a wash by 0,00 zł and look like a finding.
+ *
+ * @param {unknown} body the parsed JSON of `tomorrowUrl(dateKey)`
+ * @param {string} dateKey "YYYY-MM-DD"
+ * @returns {{date: string, startUtc: number, prices: number[]}}
+ */
+export function readPublishedDay(body, dateKey) {
+  const rows = Array.isArray(/** @type {any} */ (body)?.value) ? /** @type {any} */ (body).value : [];
+  if (rows.length === 0) throw new DayError('unpublished', `PSE has no prices for ${dateKey}`);
+
+  const startUtc = utcFromLocal(dateKey);
+  const expected = slotsInDay(dateKey);
+  /** @type {Map<number, number>} */
+  const bySlot = new Map();
+
+  for (const row of rows) {
+    if (row?.business_date !== dateKey) {
+      throw new DayError('incomplete', `a row belongs to ${row?.business_date}, not ${dateKey}`);
+    }
+    const endUtc = Date.parse(`${String(row.dtime_utc).replace(' ', 'T')}Z`);
+    if (!Number.isFinite(endUtc)) {
+      throw new DayError('incomplete', `unreadable dtime_utc ${row.dtime_utc} on ${dateKey}`);
+    }
+    const value = Number(row.rce_pln);
+    if (!Number.isFinite(value)) {
+      throw new DayError('incomplete', `price ${row.rce_pln} on ${dateKey} is not a number`);
+    }
+    const slot = endUtc - SLOT_MS;
+    if (bySlot.has(slot)) {
+      throw new DayError('incomplete', `two prices for the slot starting ${new Date(slot).toISOString()}`);
+    }
+    bySlot.set(slot, Math.round(value * 100) / 100);
+  }
+
+  if (bySlot.size !== expected) {
+    throw new DayError('incomplete', `${bySlot.size} quarter-hours for ${dateKey}, expected ${expected}`);
+  }
+
+  const prices = new Array(expected);
+  for (let i = 0; i < expected; i++) {
+    const value = bySlot.get(startUtc + i * SLOT_MS);
+    if (value === undefined) {
+      throw new DayError('incomplete', `no price for slot ${i} of ${dateKey}`);
+    }
+    prices[i] = value;
+  }
+
+  return { date: dateKey, startUtc, prices };
+}
+
+/**
+ * @typedef {'pending'|'unpublished'|'unreachable'|'invalid'|'dst'|'chosen'} SampleReason
+ */
+
+/** Why the card is not on tomorrow's curve, in one clause each. */
+const SAMPLE_REASON = {
+  pending: 'Szukam krzywej opublikowanej na jutro; na razie widzisz ostatnią dobę z obiema krzywymi.',
+  unpublished: 'PSE nie opublikowało jeszcze ceny na jutro, więc widzisz ostatnią dobę z obiema krzywymi.',
+  unreachable: 'Ceny na jutro nie udało się pobrać (brak sieci?), więc widzisz ostatnią dobę z obiema krzywymi.',
+  invalid: 'Odpowiedź PSE o cenie na jutro nie była kompletną dobą, więc widzisz ostatnią dobę z obiema krzywymi.',
+  dst: 'Jutro jest dniem zmiany czasu, a karta dnia liczy godziny w dobie 96 kwadransów, więc widzisz ostatnią dobę z obiema krzywymi.',
+  chosen: 'Doba przykładowa: ostatnia, dla której mamy i cenę, i emisję.',
+};
+
+const WEEKDAYS = ['niedzielę', 'poniedziałek', 'wtorek', 'środę', 'czwartek', 'piątek', 'sobotę'];
+
+const MONTHS = [
+  'stycznia', 'lutego', 'marca', 'kwietnia', 'maja', 'czerwca',
+  'lipca', 'sierpnia', 'września', 'października', 'listopada', 'grudnia',
+];
+
+/**
+ * A local date as a Polish phrase with the weekday: "wtorek 15 grudnia 2026".
+ * The weekday is in the accusative because every caller writes "na <date>".
+ *
+ * @param {string} dateKey "YYYY-MM-DD"
+ * @returns {string}
+ */
+export function dateLabel(dateKey) {
+  const [year, month, day] = dateKey.split('-').map(Number);
+  const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  return `${WEEKDAYS[weekday]} ${day} ${MONTHS[month - 1]} ${year}`;
+}
+
+/**
+ * The day and the month alone, for a button that has no room for a year:
+ * "15 grudnia". Two days on the same card are weeks apart at most.
+ *
+ * @param {string} dateKey "YYYY-MM-DD"
+ * @returns {string}
+ */
+export function shortDate(dateKey) {
+  const [, month, day] = dateKey.split('-').map(Number);
+  return `${day} ${MONTHS[month - 1]}`;
+}
+
+/**
+ * The card's heading and the line under it: what the price curve is, what the
+ * household's side is, and — when the card shows the bundled day — why.
+ *
+ * `carbonNote` is the sentence for the slider block, and it is null when the day
+ * has an emission curve: then the slider's own sentence describes the trade-off
+ * and there is nothing missing to explain.
+ *
+ * @param {object} input
+ * @param {'live'|'sample'} input.kind
+ * @param {string} input.date       the day on the card
+ * @param {number} input.now        when the page asked, epoch milliseconds
+ * @param {SampleReason|null} [input.reason] why the card is not on tomorrow
+ * @returns {{heading: string, source: string, carbonNote: string|null}}
+ */
+export function describeDay({ kind, date, now, reason = null }) {
+  const label = dateLabel(date);
+
+  if (kind === 'live') {
+    const tomorrow = date === tomorrowKey(now);
+    return {
+      heading: tomorrow ? 'Plan na jutro' : `Plan na ${label}`,
+      source:
+        `Cena: krzywa PSE (rynek dnia następnego) opublikowana na ${label}, pobrana dziś o ${localClock(now)}. ` +
+        'Zużycie domu: prognoza modelu na ten dzień.',
+      carbonNote:
+        'Suwak złoty/CO₂ potrzebuje emisji, a tej karta nie ma: PSE publikuje cenę dzień wcześniej, ' +
+        'a miks wytwórczy dopiero po dobie. Plan poniżej liczy się więc wyłącznie w złotych.',
+    };
+  }
+
+  if (reason === null || SAMPLE_REASON[reason] === undefined) {
+    throw new Error(`the sample day needs a reason, got ${String(reason)}`);
+  }
+
+  return {
+    heading: 'Plan na dzień',
+    source:
+      `${SAMPLE_REASON[reason]} Cena: krzywa PSE (rynek dnia następnego) na ${label}. ` +
+      'Zużycie domu: prognoza modelu na ten dzień. Emisja: rzeczywisty miks wytwórczy z tego dnia, ' +
+      'energy-charts.info / Fraunhofer ISE, CC BY 4.0.',
+    carbonNote: null,
+  };
+}

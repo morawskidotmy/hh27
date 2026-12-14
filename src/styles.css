@@ -234,6 +234,33 @@ main {
   white-space: nowrap;
 }
 
+/* A day without a mix has no emission column: the header and the cells go
+   together, or the table reads as a grid with a hole in it. */
+#plan-table.no-co2 .col-co2 {
+  display: none;
+}
+
+.link-button {
+  font: inherit;
+  font-size: 0.82rem;
+  color: var(--amber-soft);
+  background: none;
+  border: none;
+  border-bottom: 1px dashed rgba(245, 158, 11, 0.5);
+  padding: 0 0 1px;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  border-bottom-style: solid;
+}
+
+/* `hidden` has to win over the layout rules below, or a control the card cannot
+   offer still takes up its space. */
+[hidden] {
+  display: none !important;
+}
+
 .chips {
   display: flex;
   flex-wrap: wrap;
