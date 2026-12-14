@@ -1245,7 +1245,7 @@ modelu`) moved into the tariff table's caption. The other-operator line lost its
 
 **Why.** A note on the repository asked for exactly this: from the moment someone opens the page it
 should be obvious what the app does, what is happening, and what to do next, without reading a
-paragraph. The first screen had four pieces of prose before the product's figure — a five-line lede,
+paragraph. The first screen had four pieces of prose before the product's figure — a six-line lede,
 a two-line assumption chip full of year numbers, a household line, and a caption — and nothing
 saying that the form below the report is live. The provenance is not less true for moving: the
 caption of the table is where a reader checking the numbers already looks, and the chip now says the
