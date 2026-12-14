@@ -56,9 +56,10 @@ desktop, and it keeps working offline because the year of data is bundled.
    year's saving, and the table under it ranks every offer of that operator.
 2. Change one answer in `Twój dom` — a house instead of a flat, or a heat pump — and watch the
    figure and the ranking move without a reload.
-3. Scroll to `Plan na jutro`: the curve is the one PSE published for tomorrow, and the wash and the
-   dishwasher are placed where that household's own tariff is cheapest. `Dlaczego tutaj` says what
-   each placement beat, in złoty.
+3. Scroll to `Plan na jutro`: the curve is the one PSE published for tomorrow — or, before the
+   afternoon, a forecast of it fitted on the last fortnight, with the line above saying so and how
+   wrong it can be — and the wash and the dishwasher are placed where that household's own tariff is
+   cheapest. `Dlaczego tutaj` says what each placement beat, in złoty.
 4. Move the `złoty ↔ CO₂` slider: the plan re-solves on a shadow price for a kilogram of CO₂.
 5. Scroll to `Skala`: a hundred thousand households like this one, subtracted from the national load
    curve.

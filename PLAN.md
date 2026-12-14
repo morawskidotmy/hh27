@@ -309,6 +309,8 @@ they part.
 - [x] Plan every tariff on its own marginal price — `marginalPricesFor` in `src/lib/tariff.js` returns what one more kilowatt-hour costs in each quarter-hour under one tariff (the seller's energy price, the operator's network charge of the same zone, the three levies and the excise, in PLN/MWh), `schedule()` and `planYearFor` take it as `objective`, and `planYearForOptions` solves the year once per candidate tariff and bills each plan on its own tariff. A tariff that charges the same in every hour — G11, and every regulated group that does not follow the market — keeps the exchange-priced plan, because a flat objective gives the search nothing to optimise. The flat of four's **G12w row goes from 57,08 zł to 156,65 zł** and its G12 row from 63,75 to 167,29, because the exchange-priced plan ran the cycles at noon, which G12w charges at its peak rate; the compass row goes from 258,43 to **260,93 zł**, and the smallness is the finding: the exchange is already expensive in the hours PSE marks S3. The rows that cannot move stay put (G11 0,00 zł, the dynamic contract on G11 205,07 zł), and the card's sentence moved into `describePlanYear` so a test prints it. `test/marginal.test.js` (10 tests) pins each tariff's marginal price against `tariffs.json` rather than against the module, checks that no row's own plan is dearer than the exchange-priced one on that row, and pins the card's sentence for a G11 and for a G12w household; the whole table costs about 100 ms for five offers, which is what the deferred card was already spending on two plans.
 - [x] A metered household gets its own background for the fuse — `backgroundYear` in `src/lib/plan-year.js` returns the house the plan cannot move: the model's background from the answers, or — with a meter — the measured year with the cycles the plan moves taken out **where the meter shows the household running them**. The mean local day is a 96-slot shape and each appliance's power shape is matched against it, the car first (18 kWh would otherwise look like the busiest hour for every appliance) and the wash and the dishwasher on what is left; the best start is the household's usual hour for the year. Nothing is taken below the **quietest quarter-hour of its own day**, the always-on load the cycles cannot explain. `planYearFor`, `planYearForOptions` and `planYearTradeOff` take the array, `describePlanYear` names it when a fuse violation is reported, the day card's forecast is fitted on it, and `npm run plan -- --meter` prints it: the sample export reads *pralka zwykle o 07:00, zmywarka zwykle o 20:00* and a background of **2 562 kWh** of the 2 787 the meter measured. On a meter built from a known background and known hours the module gives that background back **exactly** — RMSE 0 for the usual evening, a morning wash and a heat-pump house whose car charges at 23:00 across midnight — and on a flat whose evening is measured 3,5 kW heavier than the model's, the usual evening breaks the 5,75 kW connection in **404 quarter-hours** of the year while the plan keeps **4,31 kW and zero**. The forecast's error becomes the household's own: **7,2%** against the naive baseline's **6,3%** on the sample, where the model's background scores 0,4% on the generated year. `test/background.test.js` (7 tests) builds the meters and checks the recovery, the floor, the car's night, the naive arm reproducing the meter and the fuse reading the array it is given; the page was checked with and without the sample export at 390 and 1100 px, no console errors and no sideways scroll, `npm run demo`'s 41 figures unchanged, and the background costs **6 ms** with a meter.
 
+- [x] Tomorrow's price before PSE publishes it — `src/lib/priceforecast.js` forecasts a day's day-ahead curve **additively**: the mean deviation from the day's own mean per quarter-hour over the last **14 days of the same type**, plus those days' mean level, plus **0,3 of yesterday's surprise**. On 351 held-out days of 2025 it scores **86,6 zł/MWh, 19,5% of the day's price**, against the seasonal naive's **119,0 (26,9%)** and yesterday's **101,4**, winning **258** days; the same shape with the true level is off by **72,8**, so most of the error is the level the plan does not use — a plan built on the forecast and settled on the published curve costs **0,03 zł a day, 12,31 zł a year** more than the plan the published curve would have produced. `src/app.js` reads it whenever PSE has not published tomorrow: one range request for the last fortnight (`historyUrl`/`readPriceHistory` in `src/lib/tomorrow.js`, `$select`, `$first=1540`, 115 kB), and the card becomes a third state — heading `Plan na jutro`, an amber flag naming the forecast **and the error it scores** (`…na prognozie z 14 dób, która na roku 2025 myliła się o 19,5% ceny dnia`), provenance `prognoza ceny z 14 dób, pobranych dziś o 20:12`, and the switch button `Pokaż prognozę na jutro (15 grudnia)`. A history with a hole keeps its contiguous tail and needs **ten** whole days; every failure leaves the sample day and its own sentence. `npm run price-forecast` prints the 5 × 7 grid and refuses when the library drifts from it, `npm run tomorrow` prints the same forecast from the terminal, and `test/priceforecast.test.js` (15 tests) pins the arithmetic, the no-lookahead property, both baselines, the history parser and every sentence; checked in a headless browser at 320, 390 and 1100 px in the forecast state, the published state and the history-failed state, with no console errors and no sideways scroll, and the demo's 41 figures unchanged.
+
 ## Phase 5 — the submission
 
 - [x] Design pass — the report comes first on a phone and the questions after it (DOM order, with `grid-template-areas` at 980 px keeping the wide layout), because at 390 px the number the product exists for began **1 998 px** down and now begins at **316 px**; the form carries `#live-result`, a strip with the cheapest tariff and what the switch is worth, pinned to the top of its card below 980 px and clipped to a pixel above it, so the same figure is the page's polite live region at both widths; the report prints the house it describes (`describeHousehold`: `4 osoby · mieszkanie · ciepło systemowe · płyta elektryczna · pralka i zmywarka`); the tariff table keeps every column down to 320 px (badge under the name and figures a size smaller below 360 px, where the document now measures **320 of 320** instead of scrolling 37 px sideways); keyboard focus is a 2 px amber ring on the chip pill rather than on the 13 px radio inside it; the day switch is a 44 px pill instead of a 22 px phrase; the day's prices set their unit smaller so `1 840 zł/MWh` stays on one line, and the peak-to-trough ratio prints `3,7×` with a Polish comma; the fairness panel no longer re-writes identical markup on every answer change, so the live region does not announce it twice. Checked by screenshot at 320, 390, 980 and 1100 px in the live-day, sample-day and empty states, with no console errors and no sideways scroll; `npm test` 218 tests
@@ -337,44 +339,51 @@ they part.
 
 ## Open questions
 
-- Evaluate time prediction models as an additional way to improve forecasts, especially
-  next-day electricity prices and household load. Compare candidate models against the
-  existing persistence and seasonal-naive baselines, and keep only a model that improves
-  measurable forecast accuracy without becoming harder to explain.
-- The forecast's level is a straight line through the last week, so a cold snap is a week late in
-  the background the fuse sees. A weather term would need a bundled temperature series, and no
-  public keyless one at hourly resolution is in the package yet; the card's error is the honest
-  bound until then.
-- The forecast is fitted on the household's year, which for the generated households is the model
-  itself: the 0,4% the card prints is what a house that repeats weekly would score, not what a real
-  house would. The national-load number beside it (3,1%) is the reality check, and a meter export
-  is the fix — the card would then print the household's own error, except that the background
-  stays the model's (see below).
-- The bundled day ages. `src/data/day-2026-12-13.json` is a fixed date, and it is now the fallback
-  and the only day with both curves; the card plans tomorrow from the live request when it can.
-  `npm run fetch:day -- --date <today>` still refreshes the bundle, and a judge offline sees the
-  bundled day labelled as the sample one.
-- The day card's forecast sparkline keeps five fixed hour marks under its bars (00:00 to 24:00)
-  while the bars are now the day's own quarter-hours, so on a 92- or 100-slot day a mark sits up to
-  3% of the width away from its true slot. The number above it is the day's own; the marks are
-  decorative and `aria-hidden`, and placing them would mean drawing them inside the SVG.
-- The day card plans on the tariff the report marks cheapest **at unchanged consumption**. A
-  household that follows the plan could find another offer cheaper afterwards — the year card is
-  where the after-plan ranking lives, and the day card's sentence says "najtańszą w raporcie roku"
-  rather than "najtańszą po planie". Making the card plan on the post-plan winner would mean
-  solving the year before the day, which is the report's job, not the card's.
-- The year's carbon comes from the model's cycles even when a meter export is loaded, for the
-  same reason the fuse used to: the meter measures the flexible loads too, so adding real cycles on
-  top would count the wash twice. The money is unaffected; the kilograms on the year card are the
-  model's.
-- The metered background takes each cycle out at **one usual hour per appliance** for the whole
-  year, because a meter of totals cannot say which peak was the wash. A household that moves its
-  wash every week keeps some of it in the background (the quiet floor stops the rest), and a car
-  charged outside its 17:00–07:00 window pulls the detection to the wrong hour inside the window —
-  both overstate the background, which is the safe direction for a fuse but not an exact one.
-- The rules contradict themselves on the registration date (28 December on the theme page,
-  9 November 2025 in the rules). Not blocking, but confirm by email before the deadline.
-- How the 2027 tariffs will look. Everything is dated so a January update is mechanical.
-- Whether a household's own meter export arrives in 15-minute or hourly steps often enough
-  to matter. The importer can resample hourly to four equal slots, which is wrong for a
-  heat pump but better than refusing the file.
+**The next three.**
+
+1. **The year's CO₂ when a meter is loaded.** The kilograms on the year card are still the model's
+   cycles, because the meter measures the flexible loads too. `backgroundYear` now knows where the
+   meter ran each cycle, so the year could be priced on the measured house's own cycle shapes at its
+   own usual hours — the same array the fuse and the forecast already read. Check: a meter built from
+   a known year gives back that year's kilograms.
+2. **The day card's sparkline hour marks.** Five fixed labels (00:00 to 24:00) sit under bars that
+   are the day's own quarter-hours, so on a 92- or 100-slot day a mark is up to 3% of the width from
+   its slot. The number above is the day's own and the marks are decorative; drawing them inside the
+   SVG at the day's own quarter-hours closes it.
+3. **The day card's tariff after its own plan.** The card plans on the offer the report marks
+   cheapest at unchanged consumption, which is not necessarily the offer that wins once the household
+   follows the plan. Either solve the year before the day (the report's job) or make the card's
+   sentence say what it now says — but decide it, rather than leaving two sentences that nearly agree.
+
+**Then.**
+
+- **A weather term for both forecasts.** The price forecast's level is a mean of the same day type,
+  so a wind-driven day is only half visible: on 2026-12-15, the one live out-of-sample day, it scored
+  44,8% because that evening collapsed while the forecast expected the usual peak. The household
+  forecast's level is a straight line through the last week, so a cold snap arrives a week late. One
+  keyless quarter-hour source — temperature or wind — would serve both, and the error each card
+  prints is the honest bound until then.
+- **Time prediction models beyond the two that are fitted.** The load forecast was searched over its
+  windows and the price forecast over its grid, and both are beaten only by inputs the repository
+  does not have (weather, a load forecast). A learned model would have to beat 3,1% on the national
+  load and 19,5% on the price year to earn its place, and it would have to stay readable out loud.
+- **The household forecast is fitted on a year the model generated** for the two bundled households,
+  so the 0,4% the card prints is what a house that repeats weekly would score, not what a real house
+  would. The national-load number beside it (3,1%) is the reality check, and a meter export is the
+  fix — except that the background stays the model's (see below).
+- **The bundled day ages.** `src/data/day-2026-12-13.json` is a fixed date, and it is now the
+  fallback and the only day with both curves; the card plans tomorrow from the live request when it
+  can, and from the price forecast when the curve is not out yet. `npm run fetch:day -- --date
+  <today>` still refreshes the bundle, and a judge offline sees the bundled day labelled as the
+  sample one.
+- **The metered background takes each cycle out at one usual hour per appliance** for the whole year,
+  because a meter of totals cannot say which peak was the wash. A household that moves its wash every
+  week keeps some of it in the background (the quiet floor stops the rest), and a car charged outside
+  its 17:00–07:00 window pulls the detection to the wrong hour inside the window — both overstate the
+  background, which is the safe direction for a fuse but not an exact one.
+- **The rules contradict themselves on the registration date** (28 December on the theme page, 9
+  November 2025 in the rules). Not blocking, but confirm by email before the deadline.
+- **How the 2027 tariffs will look.** Everything is dated so a January update is mechanical.
+- **Whether a household's own meter export arrives in 15-minute or hourly steps** often enough to
+  matter. The importer can resample hourly to four equal slots, which is wrong for a heat pump but
+  better than refusing the file.

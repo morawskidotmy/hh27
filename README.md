@@ -109,6 +109,17 @@ prices that year under every tariff of the operator the household is on:
   cooks on gas — and the report names it. The dynamic contract is dearer for all eight at
   unchanged consumption, from 114,95 zł to 1 685,61 zł, while the same cennik on G14dynamic is
   cheaper for seven of them;
+- **tomorrow's price before PSE has published it, with the error printed beside it**:
+  `src/lib/priceforecast.js` forecasts the curve additively — the mean deviation from the day's own
+  mean per quarter-hour over the last 14 days of the same type, plus their mean level, plus 0,3 of
+  yesterday's surprise — and `src/app.js` reads it whenever tomorrow's curve is not out yet, from one
+  range request for the last fortnight (115 kB). On 351 held-out days of 2025 it scores **86,6 zł/MWh,
+  19,5% of the day's price**, against the seasonal naive's **119,0 (26,9%)**; the plan built on it and
+  settled on the published curve costs **0,03 zł a day** more than the plan the published curve would
+  have produced, because the scheduler needs the shape of the day and the shape is the part that is
+  right. The card says all of that in one amber line rather than showing a December sample as if it
+  were tomorrow, and falls back to that sample when the history is missing too. `npm run
+  price-forecast` prints the grid the two constants were searched on;
 - **the plan, under a deadline and a fuse**: `src/lib/schedule.js` places each cycle inside its
   window — the wash finishes by 23:00, the car is full by 07:00 — and never lets the household
   plus its background draw more than the connection allows, 5,75 kW for a flat and 11 kW for a
@@ -251,8 +262,9 @@ prices that year under every tariff of the operator the household is on:
 It is a working calculator with no gap left in the tariff table: the dynamic contract is priced
 twice, on the household's current distribution group and on G14dynamic, whose zones are PSE's
 Energetyczny kompas bundled as a fourth year. The plan card no longer shows one fixed day:
-it reads the curve PSE published for tomorrow and says which of its two sides is a forecast, falling
-back to the bundled day when there is no network. Nor does it plan on the exchange any more: the day
+it reads the curve PSE published for tomorrow and says which of its two sides is a forecast, fits a
+price forecast from the last fortnight when PSE has not published yet, and falls back to the bundled
+day when there is no network at all. Nor does it plan on the exchange any more: the day
 is priced on the tariff the report recommends, which for most households is the compass one, so the
 classes PSE publishes for tomorrow are part of the card. The consumption year is no longer one of the gaps:
 a household can upload its own export and the report is priced on it, the day's background is a
@@ -274,7 +286,10 @@ src/lib/schedule.js   cycles, windows, the fuse, and an exact constrained search
 src/lib/tradeoff.js   the złoty/CO₂ shadow price, the slider, and the sentence under it
 src/lib/explain.js    why each appliance stands where the plan puts it, and what it beat
 src/lib/forecast.js   the background's shape, level and trend, scored against a naive baseline
-src/lib/tomorrow.js   the day on the card: PSE's published curve and compass, and which side is a forecast
+src/lib/tomorrow.js   the day on the card: PSE's published curve and compass, the history a
+                      forecast is fitted on, and which side of the card is a forecast
+src/lib/priceforecast.js  tomorrow's price before PSE publishes it: shape per day type, level,
+                      yesterday's surprise, and the backtest that scores all three
 src/lib/daytariff.js  the day priced on the tariff the report recommends, and the sentence saying which
 src/lib/dayclock.js   the card day's own clock: hour labels, windows and 92/100-slot days
 src/lib/plan-year.js  365 days of cycles at the usual times and at the planned ones, and the
@@ -293,6 +308,7 @@ scripts/serve.mjs     static file server for development
 scripts/audit.mjs     the questionnaire as flags, the generated year, and every tariff's bill
 scripts/plan.mjs      the same household, a year of planning, and what it is worth
 scripts/fit-forecast.mjs  the forecast's two windows, searched on the real load year
+scripts/price-forecast.mjs  the price forecast's window and weight, and what a wrong one costs the plan
 scripts/lib/          the PSE fetch, the dense year and the spot check, shared by both datasets;
                       the energy-charts mix, one year per request
 scripts/fetch-prices.mjs   rebuild a year of prices from PSE

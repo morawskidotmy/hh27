@@ -68,9 +68,10 @@ Five screens, one page, no account.
    is one sentence with a number: *"Na G12w z przesunięciem prania i zmywarki zapłacisz
    o 1 240 zł mniej niż dziś."* Every figure is labelled as computed at unchanged
    consumption, because changing the tariff changes behaviour.
-3. **Plan na jutro** — takes the published day-ahead curve, the household's own forecast
-   for tomorrow, and the loads with their deadlines, and places them *on the tariff the
-   report recommends*: the exchange plus the network charge of the hour, which on a zone
+3. **Plan na jutro** — takes the published day-ahead curve (or, before the afternoon, a forecast of
+   it fitted on the last fortnight, with the error it scores printed beside the figure), the
+   household's own forecast for tomorrow, and the loads with their deadlines, and places them *on the
+   tariff the report recommends*: the exchange plus the network charge of the hour, which on a zone
    tariff is the tariff's own step and on G14dynamic is the class PSE published for
    tomorrow. A single slider trades złoty against CO₂; the plan re-solves as it moves.
 4. **Dlaczego** — for each placement, the alternative it beat and by how much. No black box:

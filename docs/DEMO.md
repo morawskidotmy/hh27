@@ -157,6 +157,11 @@ bez sieci."
   --heating heatPump --hot-water heatPump --car ev` prints the report;
   `npm run plan` with the same flags prints the year plan; `npm run tomorrow`
   prints the day.
+- **Before PSE publishes.** Run in the morning and the card is on a forecast of
+  tomorrow's price instead of the published curve: the amber line names the model
+  and the error it scores on the bundled year (19,5% of the day's price), and the
+  plan on it is worth grosze less than the one the published curve would give. The
+  walk blocks the network, so the recording always sees the sample day.
 - **Not modelled.** Heat-pump preheat, PV net-billing settlement, a battery, and a
   price for the emissions a shift causes. The card says which side is a forecast,
   and the emission number is labelled an estimate.

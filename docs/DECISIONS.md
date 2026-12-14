@@ -1423,3 +1423,74 @@ the detection to the wrong hour inside the window, which overstates the backgrou
 understating it. The mean day is computed on the 15-minute timeline, so a 30- or 60-minute export
 is placed at the same resolution the audit uses. The background costs about **6 ms** with a meter
 and nothing without one, which is noise inside the 37 ms an answer change already takes.
+
+## 2026-12-14 — Tomorrow's price is forecast before PSE publishes it, and the card prints how wrong it can be
+
+**Decision.** `src/lib/priceforecast.js` forecasts a day's day-ahead curve **additively**: the mean
+deviation from the day's own mean, per quarter-hour of the clock, over the last **14 days of the
+same type** (a workday, a Saturday, a Sunday or a holiday), plus the mean level of those days, plus
+**0,3 of yesterday's surprise** — how far yesterday's mean sat above what the model expected for it,
+fitted on the days before it. When PSE has not published tomorrow, `refreshForecast` in `src/app.js`
+fetches the last fortnight of published prices in **one** request (`historyUrl` and
+`readPriceHistory` in `src/lib/tomorrow.js`: an OData range filter, `$select`, `$first=1540`, about
+115 kB) and the card becomes a third state — `kind: 'forecast'`, heading `Plan na jutro`, an amber
+flag naming the forecast *and the error it scores*, and the provenance `prognoza ceny z 14 dób,
+pobranych dziś o 20:12`. The two constants were searched by `npm run price-forecast`, which prints
+the 5 × 7 grid and refuses to finish when the library has drifted from its answer; `npm run tomorrow`
+prints the same forecast from the terminal, with the same sentence.
+
+**Why.** PSE publishes the next day's curve in the afternoon, so for the first half of every day the
+card had nothing to draw but a fixed December sample: the screen called *Plan na jutro* answered a
+question about 13 December. A household opening the page at 08:00 to decide whether to run the wash
+tonight is the product's own use case, and it was the one state the card could not serve. The
+forecast is not a guess about a market the product does not know: it is the same published series
+the report prices, read two weeks back.
+
+**What a wrong forecast costs the plan, which is the number that decides whether to show it.** The
+forecast's mean absolute error on the bundled 2025 year is **86,6 zł/MWh, 19,5% of the day's mean
+absolute price**, against **119,0 (26,9%)** for the seasonal-naive baseline and **101,4** for
+yesterday; it wins **258 of 351** days. But the scheduler needs the *order* of the quarter-hours,
+not their level, so the plan built on the forecast and settled on the published curve costs
+**0,03 zł a day** more than the plan the published curve would have produced — **12,31 zł a year**,
+against a plan that costs 0,44 zł a day — and the same forecast with the true level added back is
+off by only **72,8** of those 86,6. That is why the card is worth showing and why the error is
+printed beside it: the shape is what the plan uses, and the shape is the part the model gets right.
+
+**Why additive, and not the household forecast's shape × level.** The Polish day-ahead price goes
+negative — 1 414 quarter-hours of 2025, the worst at −532,33 zł/MWh — so a shape of *shares of the
+day's total* has nothing to multiply. The shape here is a deviation in zł/MWh and the level is a
+mean in zł/MWh; the same two words as `src/lib/forecast.js`, a different arithmetic, and the module
+note says so.
+
+**Why the card computes the error it prints.** The page runs the same backtest over the bundled year
+at the window the live history actually gave it (44 ms in the browser, on the deferred path) instead
+of quoting a constant, so the number cannot drift from the model, and a short history is scored as a
+short history rather than as a fortnight. `test/priceforecast.test.js` pins both: the measured
+numbers, and that the model never reads the day it forecasts.
+
+**Rejected.** *A forecast fitted on the bundled 2025 year for a 2026 date* — a seasonal prior dressed
+as a forecast, and a card claiming to plan tomorrow on last winter. *Persistence, or the same weekday
+a week earlier, as the model* — both are printed in the backtest as the baselines they are: 101 and
+119 against 87. *A trend on the level*, as the household forecast has — measured at 99 against 87 on
+the same year: a price level is driven by wind and weather, not by a straight line through last week.
+*A multiplicative shape of shares* — negative prices. *Blending yesterday's shape into the type mean*
+— measured at 84,8 against 86,6 for a third constant, and not worth a sentence a reader has to
+follow. *Filling a gap in the history with the last known day* — a repeated price would move a wash
+by 0,00 zł and look like a finding; the run is the contiguous tail instead, and a hole costs the
+oldest day rather than the whole forecast. *Refusing a history shorter than a fortnight* — ten days
+still beats a fixed sample day, and the model reports the window it used, which is what the copy and
+the error both read. *A pinned error constant* — see above. *A fourth tone for a forecast* — amber
+already means "this card is not on tomorrow's published curve", which is exactly true here; a
+forecast is a normal state of the market and a warning about certainty at the same time.
+
+**Cost.** When tomorrow is unpublished the card spends one request (115 kB) and about 100 ms before
+it can draw, on a path that already waits for a network answer; every failure — no history, a
+history shorter than ten days, a network that is down — leaves the sample day and its own sentence,
+so the forecast is an addition to a card that already worked. The forecast can be wrong about which
+hour is cheapest: on one live out-of-sample day (15 December 2026, forecast from the fortnight
+before) it scored **44,8%** and put the cheapest hour at 05:15 where the published curve had 21:15,
+because that evening collapsed while the forecast expected the usual peak — the card's error is an
+average over a year, not a bound on one day, and the plan it produced still cost grosze more than
+the right one. The 14-day window means a wind-driven day is only half visible; a weather or load
+input would need a keyless source at quarter-hour resolution, which is the open question in
+`PLAN.md`.
