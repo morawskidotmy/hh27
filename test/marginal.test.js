@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 import { auditFor } from '../src/lib/audit.js';
 import { parseCompassCsv } from '../src/lib/compass.js';
-import { describePlanYear, planYearFor, planYearForOptions } from '../src/lib/plan-year.js';
+import { afterPlanFor, describeAfterPlan, describePlanYear, planYearFor, planYearForOptions } from '../src/lib/plan-year.js';
 import { DEFAULT_ANSWERS, profileYear } from '../src/lib/profile.js';
 import { parsePriceCsv } from '../src/lib/series.js';
 import { billFor, g14OptionFor, marginalPricesFor, resolveTariffs, zonesFor } from '../src/lib/tariff.js';
@@ -239,6 +239,101 @@ test('a household already on a zone tariff reads what its own plan gains', () =>
   assert.match(text, /po planie umowa dynamiczna jest o [\d,]+\szł tańsza/);
   assert.doesNotMatch(text, /a na G11 nic/, 'the household is not on G11');
   assert.doesNotMatch(text, /kosztuje -/, 'a plan cannot cost a negative amount');
+});
+
+/**
+ * The audit and the plan table of one household, plus the ranking that follows
+ * the plan: the three things the card's switch sentence is built from, so a test
+ * can ask the same question the page asks.
+ *
+ * @param {Partial<import('../src/lib/profile.js').Answers>} answers
+ * @param {string} [currentGroup]
+ */
+function afterPlanForHousehold(answers, currentGroup = 'G11') {
+  const audit = auditFor({ answers, data, priceYear: prices, compass, operatorId: 'tauron', currentGroup, timeline });
+  const { rows } = planYearForOptions({
+    answers,
+    prices,
+    options: audit.rows.map((row) => row.option),
+    terms,
+    timeline,
+    compass,
+  });
+  const bills = Object.fromEntries(audit.rows.map((row) => [row.option.id, row.bill.gross]));
+  return { audit, rows, after: afterPlanFor({ rows, bills }) };
+}
+
+test('the offers are ranked again after each one follows its own plan', () => {
+  const { audit, rows, after } = afterPlanForHousehold(DEFAULT_ANSWERS);
+
+  // The bill after the plan is the audit's bill minus the saving that offer's
+  // own plan is worth — the compass row's 3 176,39 falls by its 260,93 — so the
+  // ranking is a different question from the report's, not a second reading of it.
+  const compass = after.find((row) => row.option.id === audit.best.option.id);
+  assert.equal(compass.before.toFixed(2), '3176.39');
+  assert.equal(compass.saving.toFixed(2), '260.93');
+  assert.equal(compass.after.toFixed(2), '2915.45');
+
+  // Sorted by what the offer costs after its plan, and the flat tariff is the
+  // row that cannot move: it saves nothing and still bills what the audit said.
+  assert.deepEqual(
+    after.map((row) => row.after),
+    after.map((row) => row.after).slice().sort((a, b) => a - b),
+  );
+  const flat = after.find((row) => row.option.group === 'G11' && row.option.indexEnergy === undefined);
+  assert.equal(flat.after, flat.before);
+  const current = rows.find((row) => row.option.id === g11.id);
+  assert.ok(Math.abs(current.saving) < 1e-9, `the flat tariff has nothing to win, got ${current.saving}`);
+
+  // And the report's winner keeps the crown on this household, which is why the
+  // day card does not have to move for it.
+  assert.equal(after[0].option.id, audit.best.option.id);
+});
+
+test('the card says which offer wins once the plan is followed', () => {
+  const { rows, after } = afterPlanForHousehold(DEFAULT_ANSWERS);
+  const current = rows.find((row) => row.option.id === g11.id);
+
+  const text = describePlanYear({ plan: current.plan, rows, current, premium: 288.2, afterPlan: after });
+  assert.match(
+    text,
+    /Po planie najtaniej wychodzi Ceny Dynamiczne · sieć G14dynamic: 2\s915,45\szł, o 420,98\szł mniej niż G11 po jej własnym planie\./,
+  );
+
+  // The same household on the winner is told that the plan changes nothing about
+  // the choice — a result, not a gap of zero groszy.
+  const stays = describeAfterPlan({ afterPlan: after, current: after[0].option });
+  assert.match(stays, /Po planie najtaniej zostaje Ceny Dynamiczne · sieć G14dynamic: 2\s915,45\szł w roku/);
+  assert.match(stays, /żadna inna oferta nie schodzi niżej/);
+
+  // A roof is the one thing this figure leaves out: the plan prices the cycles
+  // without the panels, so the bill it prints is the higher one.
+  assert.match(describeAfterPlan({ afterPlan: after, current: g11, pv: true }), /Plan liczy cykle bez paneli/);
+  assert.doesNotMatch(describeAfterPlan({ afterPlan: after, current: g11 }), /bez paneli/);
+});
+
+test('a house with electric heating changes its winner once the plan is followed', () => {
+  // The report ranks at unchanged habits, where G12w wins; the plan moves 380 kWh
+  // into the compass's cheap classes, and then the compass row wins. The day card
+  // follows the second ranking, so this is the household where the two cards
+  // would otherwise disagree about which offer the day's plan is for.
+  const answers = { ...DEFAULT_ANSWERS, building: 'house', heating: 'electric', hotWater: 'electric' };
+  const { audit, rows, after } = afterPlanForHousehold(answers);
+
+  assert.equal(audit.best.option.group, 'G12w');
+  assert.equal(after[0].option.zoneSource, 'compass');
+  assert.notEqual(audit.best.option.id, after[0].option.id);
+
+  const current = rows.find((row) => row.option.id === g11.id);
+  const text = describePlanYear({ plan: current.plan, rows, current, afterPlan: after });
+  // The gap is against the offer the household is on — G11's own plan saves
+  // nothing — and not against the report's winner, which is the other question.
+  assert.match(text, /Po planie najtaniej wychodzi Ceny Dynamiczne · sieć G14dynamic: 16\s319,94\szł, o 1\s407,20\szł mniej niż G11/);
+});
+
+test('a ranking without the bill it subtracts is refused rather than guessed', () => {
+  const { rows } = afterPlanForHousehold(DEFAULT_ANSWERS);
+  assert.throws(() => afterPlanFor({ rows, bills: {} }), /no bill at unchanged habits for/);
 });
 
 test('the card names the meter when the baseline is the household\'s own week', () => {

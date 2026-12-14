@@ -33,6 +33,12 @@ test('npm run plan prints the year for a household known from its answers', asyn
   // The baseline is the model's evening, and the sentence says so.
   assert.match(out, /Emisja cykli \(szacunek z miksu wytwórczego\): 272 kg wieczorem, 197 kg z planem — 75,1 kg mniej, 28%\./);
   assert.match(out, /Ceny Dynamiczne · sieć G11\s+731,94\s+526,87\s+205,07/);
+  // The switch question the card answers: which offer wins once the household
+  // follows that offer's own plan, and what it is worth against the one it is on.
+  assert.match(
+    out,
+    /Po planie najtaniej wychodzi Ceny Dynamiczne · sieć G14dynamic: 2\s915,45\szł, o 420,98\szł mniej niż G11 po jej własnym planie\./,
+  );
 });
 
 test('npm run plan -- --meter measures against the household\'s own hours', async () => {
@@ -44,4 +50,16 @@ test('npm run plan -- --meter measures against the household\'s own hours', asyn
   assert.match(out, /Bez planu: 380 kWh, szczyt 2,14 kW, bez przekroczenia przyłącza/);
   assert.match(out, /Emisja cykli \(szacunek z miksu wytwórczego\): 262 kg o zwykłych godzinach, 197 kg z planem/);
   assert.match(out, /Ceny Dynamiczne · sieć G11\s+688,32\s+526,87\s+161,45/);
+  // The after-plan ranking reads the same meter: the household's own year minus
+  // what each offer's plan is worth on it.
+  assert.match(out, /Po planie najtaniej wychodzi Ceny Dynamiczne · sieć G14dynamic: 2\s703,19\szł, o 440,82\szł mniej niż G11/);
+});
+
+test('npm run plan -- --kwh says why it leaves the after-plan bill out', async () => {
+  // `--kwh` scales the audit's bill and not the plan's cycles, so subtracting one
+  // from the other would describe two different households.
+  const out = await plan(['--kwh', '4000']);
+
+  assert.match(out, /Rachunek po planie pomijam: --kwh skaluje rachunek, a plan liczy cykle z odpowiedzi\./);
+  assert.doesNotMatch(out, /Po planie najtaniej/);
 });
