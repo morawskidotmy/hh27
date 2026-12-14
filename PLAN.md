@@ -173,7 +173,7 @@ they part.
 
 - [ ] Design pass — one screen that reads on a 390 px phone, checked by screenshot at 390 and 1100 px
 - [ ] Scale view — N households times the measured peak reduction, using the real load curve
-- [ ] Deploy to GitHub Pages at a public address and put the link in the README
+- [x] Deploy to GitHub Pages at a public address and put the link in the README — <https://morawskidotmy.github.io/hh27/>, served from `main` at the repository root with no build step, all eight files the page fetches answer 200 from the live host, and the address is in `README.md`
 - [ ] Record the five-minute demo following the script in `CONCEPT.md`
 - [ ] Fill in the submission form: repository link, description, app link, and the ten-minute install note
 - [ ] Read the rules once more for anything the submission is missing

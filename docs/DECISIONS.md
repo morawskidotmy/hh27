@@ -552,3 +552,26 @@ promising a tariff the data does not support. What the plan does buy is real —
 flat, 979 zł for the house, and the house's usual evening no longer breaks its own fuse — and a
 year in which the exchange is calmer, or a household with more flexible load, would move the
 answer. That is a sentence the audit can print when the data changes, because it is computed.
+
+## 2026-12-14 — GitHub Pages serves the branch, and the app has a public address
+
+**Decision.** The site is published from `main` at the repository root, with no build step and
+no workflow: <https://morawskidotmy.github.io/hh27/>. The address is in `README.md`.
+
+**Why.** The submission needs an app link, and it is the one item in the plan whose absence
+blocks everything else. The product was designed to be static files — vanilla modules, no
+bundler, relative paths, data bundled under `src/data/` — so publishing it is a setting rather
+than a pipeline, and a pipeline would be a second thing to keep green. Publishing early also
+means every later iteration is visible at the link without another step, and a broken asset
+path fails now rather than in the week of the deadline.
+
+**Cost.** The live site is the development version, and the footer says so. GitHub Pages serves
+every file on the branch, so `scripts/`, `test/` and `docs/` are public too: they contain no
+keys and no personal data, and the research notes are part of the entry. The build is
+asynchronous, so a push is not visible for a minute or two, and a juror who opens the page in
+that window sees the previous version.
+
+**Rejected.** *A GitHub Actions workflow that uploads a filtered artifact* — one more file that
+can break, for a deployment that needs no transformation. *Netlify, Cloudflare Pages or Vercel*
+— another account, another vendor and a build step, for the same files. *A custom domain* —
+it buys nothing a jury can see.
