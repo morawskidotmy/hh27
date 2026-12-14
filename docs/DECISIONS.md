@@ -1494,3 +1494,38 @@ average over a year, not a bound on one day, and the plan it produced still cost
 the right one. The 14-day window means a wind-driven day is only half visible; a weather or load
 input would need a keyless source at quarter-hour resolution, which is the open question in
 `PLAN.md`.
+
+## 2026-12-14 — A metered household's plan is measured against its own year
+
+**Decision.** When a meter is loaded, the arm every saving is measured against — *bez planu* — is the
+household's own year, not the model's evening. `backgroundYear` already finds where the meter runs each
+cycle; those hours now reach `planYearFor`, `planYearForOptions`, `planYearTradeoff` and the day card's
+`planFixed` as `naiveTimes`, and `describePlanYear` names them in the card's sentence.
+
+**Why.** The background had been taken out of the meter at the household's usual hours while the cycles
+were added back at 19:00 and 20:00, so the baseline was a house that never existed. On the bundled
+sample export — wash 07:00, dishwasher 20:00 — the baseline peak read **2,62 kW** against the meter's
+**2,14**, and the grams were the model's evening's. With the hours threaded through, background plus
+cycles where the meter ran them is the meter's own year: slot for slot in energy, and kilogram for
+kilogram in CO₂, which `test/background.test.js` checks on a meter built from a known year. The day
+card's *why* rows now read `Pralka 06:00 zamiast 07:00`, which is the hour a reader can check against
+their own week.
+
+**Cost.** The saving gets smaller and truer: on the sample the dynamic contract's plan is worth
+**161,45 zł** of its 219,14 zł premium (74%, was 205,07 and 94%) and G14dynamic **195,79 zł** (was
+260,93), while G12w and G12 do not move, because 07:00 and 19:00 are both their peak — a zone tariff
+reads the clock, so a household's own hours only change what the exchange-priced rows are measured
+against. The copy gained one sentence naming the meter's hours, and the baseline stopped being called
+*wieczorem* whenever a meter says otherwise.
+
+**Rejected.** *Keeping the model's evening for the baseline so the saving stays comparable across
+households* — the product's claim is what this household saves, and a household that already washes in
+the morning saves less because there is less to move; the comparison across households is the fairness
+panel's job, not the plan card's. *Raising the model's `NAIVE_TIMES` to a morning wash* — the answers
+say nothing about when the household runs its appliances, and the audit's fixed evening is the honest
+default for a house known only from eight answers.
+
+**Also fixed in the same pass.** `npm run plan` without a meter threw on `Object.entries(null)`: the
+metered background landed with a `hours` field that the script assumed was always an object, and no
+test starts a script, so the documented command was broken for two commits. `test/scripts.test.js` now
+runs `npm run plan` both ways and pins the lines it prints.

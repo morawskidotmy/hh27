@@ -34,11 +34,12 @@ npm run dev     # http://localhost:5173
 ## Test it
 
 ```bash
-npm test        # node --test, 261 tests, a few seconds
+npm test        # node --test, 287 tests, a few seconds
 npm run audit   # the default flat of four under every bundled tariff
 npm run audit -- --people 4 --building house --heating heatPump --hot-water heatPump
 npm run plan    # a year of cycles placed under a deadline and the household's fuse
 npm run plan -- --building house --heating heatPump --hot-water heatPump --car ev
+npm run plan -- --meter src/data/meter-sample.csv   # the plan against the household's own hours
 npm run forecast  # the forecast's windows, searched on the real load year, and its error
 npm run tomorrow  # the curve PSE published for tomorrow, read as the plan card reads it
 npm run audit -- --meter src/data/meter-sample.csv   # the same report off a meter export
@@ -233,7 +234,10 @@ prices that year under every tariff of the operator the household is on:
   because the household in the file already washes in the morning. The file also gives the plan its
   background: `backgroundYear` takes the cycles the plan moves out of the measured year at the hours
   the meter shows them — the sample's wash at 07:00, its dishwasher at 20:00 — and never below the
-  quietest quarter-hour of the day, so the fuse is checked against the house that was measured. A
+  quietest quarter-hour of the day, so the fuse is checked against the house that was measured. Those
+  hours are also the arm every saving is measured against, so on the sample the plan is worth
+  **161,45 zł** of the dynamic contract's 219,14 zł premium rather than 205,07 zł, which was the same
+  cycles at the model's evening. A
   file that cannot be read is
   one Polish sentence naming the line or the day count — 28 days is the floor — and the report
   keeps the model it had;
