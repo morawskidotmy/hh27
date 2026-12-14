@@ -9,7 +9,7 @@ import { backtest, dailyLoads, dayTypeOf, describeBacktest, describeForecast, fo
 import { carbon, kwh, money, num, zlPerMwh, zlPerMwhValue } from './lib/format.js';
 import { parseLoadCsv } from './lib/load.js';
 import { FULL_YEAR_DAYS, MeterError, parseMeterCsv } from './lib/meter.js';
-import { backgroundYear, describePlanYear, planYearForOptions } from './lib/plan-year.js';
+import { afterPlanFor, backgroundYear, describePlanYear, planYearForOptions } from './lib/plan-year.js';
 import { backtest as priceBacktest, fitPriceModel, forecastPriceDay } from './lib/priceforecast.js';
 import { DEFAULT_ANSWERS, QUESTIONS, describeHousehold, profileYear } from './lib/profile.js';
 import { SLOT_HOURS, priceStats } from './lib/prices.js';
@@ -103,13 +103,15 @@ const state = {
   /** Why the card shows what it shows: the `describeDay` reason. */
   liveState: 'pending',
   /**
-   * The day's price as the tariff the report recommends charges it, cached by
-   * day and tariff: an answer change moves the recommended tariff, and the
-   * slider re-plans without touching either.
+   * The day's price as the tariff the year plan leaves cheapest charges it, cached
+   * by day and offer: an answer change moves the offer, and the slider re-plans
+   * without touching either.
    */
   objective: null,
   /** The day's priced series as `renderDayHeader` last computed it. */
   dayPrices: null,
+  /** The offer the day card last planned on: the year plan can move it. */
+  dayOfferId: null,
   /** 'auto' until the reader picks a day by hand. */
   dayChoice: 'auto',
   prices: [],
@@ -163,7 +165,7 @@ async function boot() {
     prices: day.prices,
     carbon: day.carbon,
     // The day's own Energetyczny Kompas, so the offline sample day prices the
-    // compass tariff the report recommends without a request.
+    // compass tariff the year plan leaves cheapest without a request.
     compass: day.compass,
   };
   state.day = state.sample;
@@ -769,28 +771,61 @@ function dayCopy() {
 }
 
 /**
- * The price the card's plan minimises: the tariff the year report recommends,
+ * What the year plan was computed for. The day card reads that plan to pick its
+ * offer, so it has to know whether the one in `state` still describes the
+ * answers on screen: an answer change starts a new plan behind a timer, and
+ * until it lands the report's own ranking stands.
+ *
+ * @returns {string}
+ */
+function planYearKey() {
+  return JSON.stringify([state.answers, state.operatorId, state.currentGroup, state.phases, meterKey()]);
+}
+
+/**
+ * The offer the day card plans on: the one that wins after its own plan when
+ * the year plan has caught up with the answers, else the report's cheapest at
+ * unchanged habits.
+ *
+ * @returns {import('./lib/tariff.js').TariffOption | null}
+ */
+function dayOffer() {
+  const audit = state.audit;
+  if (audit === null) return null;
+  if (state.planYear !== null && state.planYearKey === planYearKey()) {
+    const best = state.planYear.after?.[0];
+    if (best !== undefined) return best.option;
+  }
+  return audit.best.option;
+}
+
+/**
+ * The price the card's plan minimises: the tariff the year plan leaves on top,
  * on this day's own published price and compass (`src/lib/daytariff.js`).
  *
  * The exchange price is a price no household pays, so planning the day on it
  * tells a G12w household to run the wash at the noon hour their own tariff
- * charges as its peak, and it cannot see a compass class at all. The report has
- * already ranked five offers on this household's shape, so the card plans on the
- * one it recommends — and says which, because the curve is now that offer's.
+ * charges as its peak, and it cannot see a compass class at all. The report
+ * ranks five offers on this household's shape, and the year plan ranks the same
+ * offers after each one's own plan — which is the offer the card follows, since
+ * it is the one a household that moves its cycles ends up paying less on. Until
+ * the year plan has run, the report's ranking stands; the card is complete
+ * without it, and `refreshPlanYear` repaints it if the two disagree.
  *
- * Cached by day and tariff: the answers change the recommended offer, and the
- * slider re-plans the same day on the same tariff.
+ * Cached by day and tariff: the answers change the offer, and the slider
+ * re-plans the same day on the same tariff.
  *
  * @returns {import('./lib/daytariff.js').DayTariff}
  */
 function dayPrices() {
   const day = state.day;
-  const audit = state.audit;
-  const key = `${day.kind}|${day.date}|${audit === null ? 'none' : audit.best.option.id}`;
+  const offer = dayOffer();
+  state.dayOfferId = offer === null ? null : offer.id;
+  const key = `${day.kind}|${day.date}|${offer === null ? 'none' : offer.id}`;
   if (state.objective !== null && state.objective.key === key) return state.objective.value;
 
   const value =
-    audit === null
+    offer === null
       ? {
           prices: day.prices,
           zones: [],
@@ -804,7 +839,7 @@ function dayPrices() {
           window: null,
         }
       : dayTariffFor({
-          option: audit.best.option,
+          option: offer,
           terms: state.terms,
           day,
           compass: day.compass ?? null,
@@ -891,7 +926,7 @@ function showDay(day) {
  * Ask PSE for the curve and the compass it published for tomorrow.
  *
  * Both endpoints answer a browser directly, so the card can plan tomorrow
- * instead of a fixed bundled day — and on the tariff the report recommends,
+ * instead of a fixed bundled day — and on the tariff the year plan leaves cheapest,
  * which for most households is the dynamic contract on the compass-driven
  * network group, so its network charge is the class PSE published for the hour.
  * The answers are optional: a failed price leaves the bundled day in place with
@@ -1513,7 +1548,7 @@ function renderPlan() {
  * which is the exchange-priced plan for a flat group.
  */
 function refreshPlanYear() {
-  const key = JSON.stringify([state.answers, state.operatorId, state.currentGroup, state.phases, meterKey()]);
+  const key = planYearKey();
   if (state.planYear !== null && state.planYearKey === key) return;
 
   el('plan-year').textContent = 'Liczę, ile plan jest wart w całym roku…';
@@ -1543,6 +1578,13 @@ function refreshPlanYear() {
     });
     const currentOption = state.audit.rows.find((row) => row.isCurrent)?.option;
     const current = rows.find((row) => row.option.id === currentOption?.id) ?? rows[0];
+    // What each offer costs once the household follows that offer's own plan.
+    // The audit's bill is the household at unchanged habits, and a plan moves the
+    // same energy, so the bill falls by exactly the plan's saving on that offer.
+    const after = afterPlanFor({
+      rows,
+      bills: Object.fromEntries(state.audit.rows.map((row) => [row.option.id, row.bill.gross])),
+    });
     // Both ends of the slider over the whole year, on the objective of the row the
     // cards quote: its money-first plan is the plan above, and the clean-first one
     // is what the sentence under the slider is measured against.
@@ -1555,8 +1597,17 @@ function refreshPlanYear() {
       background,
       naiveTimes: hours,
     });
-    state.planYear = { plan: current.plan, current, rows, trade, hours };
+    state.planYear = { plan: current.plan, current, rows, trade, hours, after };
     state.planYearKey = key;
+    // The day card follows the offer that wins after the plan, so this is the
+    // moment it may have to move. Only when it does: the header and the plan are
+    // a repaint, not a new day, and the chips and the slider stay where they are.
+    const offer = dayOffer();
+    if (offer !== null && state.dayOfferId !== offer.id) {
+      state.objective = null;
+      renderDayHeader();
+      renderPlan();
+    }
     renderPlanYear();
   }, 60);
 }
@@ -1579,6 +1630,8 @@ function renderPlanYear() {
     trade,
     metered: state.meter !== null,
     naiveHours: hours,
+    afterPlan: state.planYear.after ?? null,
+    pv: audit.profile.pvUsedKwh > 0,
   });
   renderScale();
 }

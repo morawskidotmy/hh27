@@ -31,7 +31,7 @@ import { carbon as grams, kwh as kwhText, money, num } from './format.js';
 import { SLOT_HOURS } from './prices.js';
 import { profileFor, normalizeAnswers } from './profile.js';
 import { APPLIANCES, NAIVE_TIMES, connectionKw, loadShape, schedule } from './schedule.js';
-import { billFor, marginalPricesFor, zonesFor } from './tariff.js';
+import { billFor, marginalPricesFor, tariffName, zonesFor } from './tariff.js';
 
 /** Annual energy of the flexible components, from `profile.js`'s budgets. */
 const BUDGET = {
@@ -597,6 +597,78 @@ export function planYearForOptions({
 }
 
 /**
+ * What each offer costs over the year once the household follows that offer's
+ * own plan: the bill at unchanged habits minus the saving the plan is worth on
+ * that offer.
+ *
+ * **Why the ranking is a second question.** The report ranks the offers at
+ * unchanged consumption, and the plan a household would follow is different
+ * under each of them — G12w's own plan is worth 156,65 zł against the 57,08 an
+ * exchange-priced plan earns there — so the offer that wins today is not
+ * necessarily the one that wins after the plan. Both bundled households keep the
+ * compass row on top, and a house with electric heating does not: the report puts
+ * G12w first and the plan puts the compass row first, so a household that
+ * switched on the report alone would land on the second-best offer for the
+ * habits it is about to adopt. That is the question a switch decision needs, and
+ * it is why the card prints the ranking instead of leaving the reader to
+ * subtract a table.
+ *
+ * **Why the bill is subtracted rather than re-priced.** A plan moves the same
+ * energy at a different time, so the rest of the house is billed identically in
+ * both arms and the whole bill falls by exactly the flexible part's saving. The
+ * one place that reasoning is approximate is a roof: `profile.js` nets the
+ * panels against the household's own consumption, and the plan's cycles are
+ * priced without them, so a PV household's saving is the cycles' price rather
+ * than what it would really pay. The card says so where it prints the figure.
+ *
+ * @param {object} input
+ * @param {{option: import('./tariff.js').TariffOption, saving: number}[]} input.rows
+ *   the plan table, as `planYearForOptions` returns it
+ * @param {Record<string, number>} input.bills  option id → gross bill at unchanged habits
+ * @returns {{option: import('./tariff.js').TariffOption, before: number, after: number, saving: number}[]}
+ *   one entry per offer, cheapest after its own plan first
+ */
+export function afterPlanFor({ rows, bills }) {
+  return rows
+    .map((row) => {
+      const before = bills[row.option.id];
+      if (typeof before !== 'number' || !Number.isFinite(before)) {
+        throw new Error(`no bill at unchanged habits for ${row.option.id}`);
+      }
+      return { option: row.option, before, after: before - row.saving, saving: row.saving };
+    })
+    .sort((a, b) => a.after - b.after);
+}
+
+/**
+ * The one sentence that answers the switch question after the plan: which offer
+ * is cheapest once the household follows it, and what that is worth against the
+ * offer it is on.
+ *
+ * Two shapes, because there are two answers. When nothing beats the current
+ * offer the sentence says the plan changes nothing about the choice, which is a
+ * result and not a failure; otherwise it names the winner, the bill after the
+ * plan, and the gap to the household's own offer after its own plan.
+ *
+ * @param {object} input
+ * @param {{option: import('./tariff.js').TariffOption, before: number, after: number, saving: number}[]} input.afterPlan
+ *   as `afterPlanFor` returns it, cheapest first
+ * @param {import('./tariff.js').TariffOption} input.current  the offer the household is on
+ * @param {boolean} [input.pv] true when the household has panels, whose energy the plan does not net
+ * @returns {string}
+ */
+export function describeAfterPlan({ afterPlan, current, pv = false }) {
+  const best = afterPlan[0];
+  const mine = afterPlan.find((row) => row.option.id === current.id) ?? null;
+  const gain = mine === null ? 0 : mine.after - best.after;
+  const today = tariffName(current);
+  const roof = pv ? ' Plan liczy cykle bez paneli, więc po planie rachunek będzie niższy.' : '';
+  return gain < 0.005
+    ? `Po planie najtaniej zostaje ${today}: ${money(mine?.after ?? best.after)} w roku — żadna inna oferta nie schodzi niżej.${roof}`
+    : `Po planie najtaniej wychodzi ${tariffName(best.option)}: ${money(best.after)}, o ${money(gain)} mniej niż ${today} po jej własnym planie.${roof}`;
+}
+
+/**
  * The plan-year card's sentence: what a year of moving the wash, the dishwasher
  * and the car is worth, on the tariff the household is on and on the ones it is
  * being offered.
@@ -616,9 +688,22 @@ export function planYearForOptions({
  * @param {boolean} [input.metered] true when the fuse was checked against the household's own meter
  * @param {Record<string, string>|null} [input.naiveHours] the hours the meter shows the
  *   household running each cycle, null without a meter
+ * @param {{option: import('./tariff.js').TariffOption, before: number, after: number, saving: number}[]|null} [input.afterPlan]
+ *   the offers ranked by what they cost after their own plan, as `afterPlanFor` returns them
+ * @param {boolean} [input.pv] true when the household has panels, whose energy the plan does not net
  * @returns {string}
  */
-export function describePlanYear({ plan, rows, current, premium = null, trade = null, metered = false, naiveHours = null }) {
+export function describePlanYear({
+  plan,
+  rows,
+  current,
+  premium = null,
+  trade = null,
+  metered = false,
+  naiveHours = null,
+  afterPlan = null,
+  pv = false,
+}) {
   const plural = { washing: 'praniach', dishwasher: 'cyklach zmywarki', ev: 'ładowaniach' };
   const names = { washing: 'pralka', dishwasher: 'zmywarka', ev: 'auto' };
   const counts = plan.loads.map((load) => `${load.cycles} ${plural[load.id] ?? 'cykli'}`);
@@ -670,6 +755,14 @@ export function describePlanYear({ plan, rows, current, premium = null, trade = 
       `Każda taryfa ma własny plan: ${offers.join(', ')}` +
         (current.option.group === 'G11' ? ', a na G11 nic — jedna strefa to jedna cena.' : '.'),
     );
+  }
+
+  // Which offer wins once the plan is followed, which is not the question the
+  // report above answers: that ranking holds the household's habits still. The
+  // two can disagree, and the reader is deciding on a switch, so the card says
+  // both rather than letting the reader subtract a table.
+  if (afterPlan !== null && afterPlan.length > 0) {
+    parts.push(describeAfterPlan({ afterPlan, current: current.option, pv }));
   }
 
   if (plan.naive.capacityViolations > 0) {

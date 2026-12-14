@@ -26,7 +26,7 @@ import { tariffName } from '../src/lib/tariff.js';
 import { parseCarbonCsv } from '../src/lib/carbon.js';
 import { parseCompassCsv } from '../src/lib/compass.js';
 import { MeterError, parseMeterCsv } from '../src/lib/meter.js';
-import { backgroundYear, planYearForOptions } from '../src/lib/plan-year.js';
+import { afterPlanFor, backgroundYear, describeAfterPlan, planYearForOptions } from '../src/lib/plan-year.js';
 import { parsePriceCsv } from '../src/lib/series.js';
 import { describeAnswers, profileYear } from '../src/lib/profile.js';
 import { connectionKw } from '../src/lib/schedule.js';
@@ -160,16 +160,21 @@ const dynamic = rows.find(
 
 // The whole bill, not just the flexible part: the audit prices the household at
 // unchanged habits, and the plan's saving on the same tariff is exactly what
-// that bill falls by, because the rest of the house does not move.
-console.log('\nCały rachunek gospodarstwa po planie (audyt minus oszczędność na tej taryfie):');
-const fullRows = audit.rows
-  .map((row) => {
-    const planned = rows.find((entry) => entry.option.id === row.option.id);
-    return { option: row.option, before: row.bill.gross, after: row.bill.gross - (planned?.saving ?? 0) };
-  })
-  .sort((a, b) => a.after - b.after);
-for (const row of fullRows) {
-  console.log(`${tariffName(row.option).padEnd(34)}${pln(row.before).padStart(11)} → ${pln(row.after).padStart(11)}`);
+// that bill falls by, because the rest of the house does not move. `--kwh`
+// scales the audit's bill and not the plan's cycles, so the two would describe
+// different households and the ranking is left out rather than approximated.
+const bills =
+  targetKwh === null ? Object.fromEntries(audit.rows.map((row) => [row.option.id, row.bill.gross])) : null;
+const afterPlan = bills === null ? null : afterPlanFor({ rows, bills });
+
+if (afterPlan === null) {
+  console.log('\nRachunek po planie pomijam: --kwh skaluje rachunek, a plan liczy cykle z odpowiedzi.');
+} else {
+  console.log('\nCały rachunek gospodarstwa po planie (audyt minus oszczędność na tej taryfie):');
+  for (const row of afterPlan) {
+    console.log(`${tariffName(row.option).padEnd(34)}${pln(row.before).padStart(11)} → ${pln(row.after).padStart(11)}`);
+  }
+  console.log(`\n${describeAfterPlan({ afterPlan, current: current.option, pv: audit.profile.pvUsedKwh > 0 })}`);
 }
 
 if (trade.savedKg > 0.005) {
