@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Przesuń Prąd — planer taniej energii</title>
+    <meta name="description" content="Policz, ile zapłacisz za prąd w każdej taryfie i przełóż pranie, zmywanie i ładowanie auta na godziny, w których energia jest najtańsza." />
+    <link rel="stylesheet" href="./src/styles.css" />
+  </head>
+  <body>
+    <main id="app">
+      <header class="hero">
+        <p class="kicker">Hack Heroes 2026 · energia</p>
+        <h1>Przesuń Prąd</h1>
+        <p class="lede">
+          Cena prądu w Polsce zmienia się co kwadrans. Ten sam dom może zapłacić kilka razy więcej
+          albo kilka razy mniej — zależnie od tego, <em>kiedy</em> włączy pralkę.
+        </p>
+        <p class="source">Dane: <span id="source">wczytywanie…</span></p>
+      </header>
+
+      <section class="card" aria-label="Statystyki dnia">
+        <div id="stats" class="stats"></div>
+      </section>
+
+      <section class="card">
+        <h2>Cena energii w ciągu doby</h2>
+        <div id="chart" class="chart"></div>
+      </section>
+
+      <section class="card">
+        <h2>Co chcesz przesunąć?</h2>
+        <div id="appliances" class="chips"></div>
+        <p id="empty" class="fineprint" hidden>Wybierz przynajmniej jedno urządzenie.</p>
+      </section>
+
+      <section class="card" id="plan-card">
+        <h2>Plan na ten dzień</h2>
+        <table class="plan">
+          <thead>
+            <tr><th scope="col">Urządzenie</th><th scope="col">Godziny</th><th scope="col" class="col-energy">Energia</th><th scope="col">Koszt energii</th></tr>
+          </thead>
+          <tbody id="plan"></tbody>
+        </table>
+        <div id="summary" class="summary"></div>
+      </section>
+
+      <footer class="footer">
+        <p>
+          Wersja szkieletowa. Algorytm wybiera najtańsze dopuszczalne okno dla każdego urządzenia
+          osobno; wspólny limit mocy i opłaty sieciowe dojdą w kolejnych iteracjach.
+        </p>
+      </footer>
+    </main>
+    <script type="module" src="./src/app.js"></script>
+  </body>
+</html>
